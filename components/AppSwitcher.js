@@ -5,7 +5,10 @@ import AppBar from "./AppBar";
 
 // The thin bar across the top of every page, shared in look and content with
 // Notes, Tracker and Health: what the owner chose to keep in it, the rest under
-// "More", and the Ctrl+K jump list, which here also offers CSCP's own pages.
+// "More", and Ctrl+K. Here Ctrl+K offers CSCP's own pages and, through the
+// browser's own Notes sign-in, searches Notes and Tracker and adds a task, a
+// note or an issue to them. CSCP's server takes no part in that and holds no
+// key to either app.
 // Links follow the domain family the page was opened on (clashapp.online, or
 // tuckertracker.com for networks that block .online). The family and the
 // owner's choice are both read in the browser after load (every page here is
@@ -40,7 +43,7 @@ const PAGES = [
   { title: "How It Works", href: "/how-it-works" },
 ];
 
-const WORDS = { here: "In CSCP" };
+const WORDS = { here: "In CSCP", placeholder: "Search or jump, or type + to add a task, note or issue..." };
 
 export function familyOf(host) {
   const name = (host || "").split(":")[0].toLowerCase();
@@ -54,5 +57,5 @@ export default function AppSwitcher() {
     setFamily(familyOf(window.location.hostname));
   }, []);
   if (pathname.startsWith("/dock")) return null;
-  return <AppBar here="cscp" hosts={HOSTS[family] || HOSTS.clashapp} pages={PAGES} words={WORDS} />;
+  return <AppBar here="cscp" hosts={HOSTS[family] || HOSTS.clashapp} pages={PAGES} reach="everything" words={WORDS} />;
 }

@@ -567,3 +567,11 @@ button.rd-row:hover { background: var(--panel-alt); }
   font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--muted);
 }
 .cp-busy { margin-left: auto; }
+/* What Ctrl+K says after adding something, and the things Enter would add. */
+.cp-said { display: flex; align-items: baseline; gap: 10px; margin: 2px 4px 6px; padding: 9px 10px; border-radius: 8px; background: rgba(79, 209, 197, .1); color: var(--text); font-size: 13px; line-height: 1.4; }
+.cp-said.bad { background: rgba(226, 102, 93, .14); }
+.cp-said span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.cp-said a { flex: none; color: var(--teal); font-weight: 600; text-decoration: none; }
+.cp-said a:hover { text-decoration: underline; }
+.cp-empty a { color: var(--teal); text-decoration: none; }
+.cp-add .cp-item-title { font-weight: 400; }
