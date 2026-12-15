@@ -20,6 +20,7 @@ const HOSTS = {
     tracker: "https://tracker.clashapp.online",
     cscp: "https://cscp.clashapp.online",
     health: "https://health.clashapp.online",
+    tucker: "https://www.tuckertracker.com",
     sso: true,
   },
   tuckertracker: {
@@ -27,6 +28,7 @@ const HOSTS = {
     tracker: "https://tracker.tuckertracker.com",
     cscp: "https://cscp.tuckertracker.com",
     health: "https://health.tuckertracker.com",
+    tucker: "https://www.tuckertracker.com",
     sso: false,
   },
 };
