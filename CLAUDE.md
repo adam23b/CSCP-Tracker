@@ -1,33 +1,52 @@
 # CSCP Route — project guide
 
 A cross-device study tracker + spaced-repetition app for the ASCM CSCP exam.
-Single user (the owner), installed as a PWA on iPhone.
+Built for the owner, who can also copy their deck to other signed-in users.
+Installed as a PWA on iPhone. This repository is public: no secrets in it.
 
 ## Stack
-- Next.js 14, App Router, all pages are client components ("use client")
+- Next.js 14, App Router. Pages are client components ("use client"); the only
+  server code is `app/api/`.
 - Supabase: email OTP auth (8-digit code — NOT magic links; they break inside
   the installed iOS PWA), Postgres with RLS on every table, Storage bucket `media`
-- Deployed on Vercel via GitHub (push to main = deploy), custom domain
+- Claude API (`@anthropic-ai/sdk`) for the AI features, server-side only
+- Deployed on Vercel via GitHub (push to main = deploy). Served at both
+  cscp.clashapp.online and cscp.tuckertracker.com; neither redirects.
 - PWA: `public/manifest.json` + `public/sw.js` (service worker never intercepts
   Supabase requests; bump its VERSION string when changing cached routes)
 
 ## Layout
-- `app/` — routes: `/` (Route dashboard), `/dock` (full-screen card review),
-  `/notes`, `/plan`, `/how-it-works`
-- `components/` — Dashboard, DockMode, TodayPlan, Notes, DrawingPad, Auth, NavBar
-- `lib/` — supabaseClient, constants (modules/phases/SRS steps), todayEngine,
-  storage (media bucket helpers), useSession
-- `supabase/schema.sql` + `schema_v2.sql` — already applied to the live project.
-  New schema changes: add a new `schema_v3.sql` (additive, IF NOT EXISTS style)
-  and the owner runs it manually in the Supabase SQL Editor.
+- `app/` — one thin page per route, each rendering a component:
+  `/` (Route dashboard), `/dock` (full-screen card review), `/audio`, `/notes`,
+  `/generate`, `/practice`, `/readiness`, `/plan`, `/how-it-works`,
+  `/settings` (owner only)
+- `app/api/` — `generate-cards`, `generate-quiz`, `explain-card`, `tag-notes`
+  (these call Claude); `today` (read-only feed for the Notes app, authorised by
+  a shared secret)
+- `lib/` — constants (modules, phases, SRS steps, ADMIN_EMAIL), todayEngine,
+  readiness, aiAccess (who may use the AI routes), storage (media bucket),
+  menu, supabaseClient, useSession
+- `tests/` — Vitest, for `lib/` logic and access to the AI routes
+- `components/AppBar.js` and `lib/menu.js` are copies of files in the Tracker
+  and Health repositories. Change them all together.
 
 ## Data model (all tables RLS-scoped to auth.uid() = user_id)
 - `settings` — start_date, exam_date, target_hours (one row per user)
 - `modules_progress` — status per module 1–8: todo | progress | done
 - `sessions` — granular study log: module_id, minutes, logged_at
-- `cards` — flashcards: front, back, image_path, step (0–6), due_date.
+- `cards` — flashcards: front, back, image_path, step (0–6), due_date, topic,
+  functional_area, exam_priority (high | medium | low), context (saved answers).
   SRS intervals: STEP_DAYS = [1,3,7,14,30,60,120]; Again→0, Good→+1, Easy→+2
-- `notes` — title, content, module_id (null = General), image_paths[]
+- `notes` — title, content, module_id (null = General), image_paths[],
+  functional_area, session, deleted_at (soft delete: set = in Trash)
+- `quiz_scores` — score 0–100 per module + functional area
+- `share_deck()` — copies the owner's deck to another user. Its admin email must
+  match ADMIN_EMAIL in `lib/constants.js`.
+
+Schema changes: add the next `supabase/schema_vN.sql` after the highest number
+there (additive, IF NOT EXISTS style). Nothing applies it automatically: the
+owner runs it by hand in the Supabase SQL Editor, before the code that needs it
+is deployed.
 
 ## Conventions
 - Dark maritime theme: CSS vars in `app/globals.css` (--bg, --panel, --amber,
@@ -35,12 +54,18 @@ Single user (the owner), installed as a PWA on iPhone.
 - No CSS framework; plain global CSS classes.
 - Respect iOS safe areas (env(safe-area-inset-*)) — body and Dock already do.
 - Keep client-side data access direct via supabase-js; RLS is the security layer.
+- Every route that calls Claude starts with `refuseAiAccess(request)`: being
+  signed in is not enough, because each call costs the owner money. A test fails
+  if a new AI route is missing from its list.
 
 ## Environment
-- `.env.local` (never committed): NEXT_PUBLIC_SUPABASE_URL,
-  NEXT_PUBLIC_SUPABASE_ANON_KEY. Same two vars set in Vercel.
+- `.env.local.example` lists every variable. `.env.local` is never committed;
+  the same variables are set in Vercel.
 - Owner is on Windows; prefer cross-platform commands.
 
 ## Validate before pushing
-- `npm run build` must pass (placeholder env vars in .env.local are fine for
-  building). Push to main deploys straight to production via Vercel.
+- `npm run build` must pass. It runs the tests first (`npm test` runs them
+  alone). Placeholder Supabase values in `.env.local` are fine for building.
+- Work on a branch and merge to main when ready: main deploys straight to
+  production. Vercel runs the same build, so failing tests block the deploy.
+- `/ship` runs the whole routine. Update this file when a change makes it untrue.

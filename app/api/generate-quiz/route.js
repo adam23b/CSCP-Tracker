@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { createClient } from "@supabase/supabase-js";
+import { refuseAiAccess } from "../../../lib/aiAccess";
 import { MODULES } from "../../../lib/constants";
 
 export const runtime = "nodejs";
@@ -41,13 +41,8 @@ export async function POST(request) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return Response.json({ error: "Not configured — ANTHROPIC_API_KEY is not set." }, { status: 500 });
 
-  const authHeader = request.headers.get("authorization") || "";
-  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : null;
-  if (!token) return Response.json({ error: "Not signed in." }, { status: 401 });
-
-  const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
-  const { data: userData, error: userError } = await supabase.auth.getUser(token);
-  if (userError || !userData?.user) return Response.json({ error: "Your session has expired — sign in again." }, { status: 401 });
+  const refused = await refuseAiAccess(request);
+  if (refused) return refused;
 
   let body;
   try {

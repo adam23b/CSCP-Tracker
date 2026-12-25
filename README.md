@@ -8,24 +8,24 @@ your account across every device.
 
 1. Create a project at supabase.com (or use an existing one).
 2. Open **SQL Editor → New query**, paste the contents of `supabase/schema.sql`, and run it. This creates the four tables (`settings`, `modules_progress`, `sessions`, `cards`) with row-level security so each signed-in user only ever sees their own rows.
-3. Open a new SQL Editor query, paste `supabase/schema_v2.sql`, and run it. This adds image support to flashcards, a `notes` table, and a public `media` storage bucket with policies so each user can only upload/edit/delete their own files (read is public — files are only reachable via their exact, random URL).
-4. Go to **Authentication → Providers** and confirm **Email** is enabled (it is by default). This app uses magic-link sign-in — no passwords to manage.
-4. Go to **Authentication → URL Configuration** and set:
+3. Open a new SQL Editor query, paste `supabase/schema_v2.sql`, and run it. This adds image support to flashcards, a `notes` table, and a public `media` storage bucket with policies so each user can only upload/edit/delete their own files (read is public — files are only reachable via their exact, random URL). Then run the remaining `supabase/schema_v*.sql` files in number order.
+4. Go to **Authentication → Providers** and confirm **Email** is enabled (it is by default). This app signs in with an emailed code — no passwords to manage. The email template must include the code (`{{ .Token }}`).
+5. Go to **Authentication → URL Configuration** and set:
    - **Site URL**: your production URL (e.g. `https://study.yourdomain.com`)
    - **Redirect URLs**: add both your production URL and `http://localhost:3000` (for local dev)
-5. Go to **Settings → API** and copy the **Project URL** and **anon public** key — you'll need both next.
+6. Go to **Settings → API** and copy the **Project URL** and **anon public** key — you'll need both next.
 
 ## 2. Local development
 
 ```bash
 cp .env.local.example .env.local
-# paste your Project URL and anon key into .env.local
+# fill in .env.local; the comments in it say what each value is for
 
 npm install
 npm run dev
 ```
 
-Visit `http://localhost:3000`, sign in with your email, click the link Supabase sends you.
+Visit `http://localhost:3000`, sign in with your email, and enter the code Supabase sends you.
 
 ## 3. Deploy to Vercel
 
@@ -34,9 +34,16 @@ Visit `http://localhost:3000`, sign in with your email, click the link Supabase 
 3. Under **Environment Variables**, add:
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - the others in `.env.local.example`, for the AI features and the Notes feed
 4. Deploy.
 5. In **Project Settings → Domains**, add your custom domain and follow Vercel's DNS instructions.
 6. Go back to Supabase's **URL Configuration** and make sure the custom domain is in the Redirect URLs list.
+
+## Checks
+
+`npm run build` runs the tests and then the production build. GitHub Actions and Vercel both run it, so a failing test stops a deploy.
+
+The AI features work for the owner (`ADMIN_EMAIL` in `lib/constants.js`) and anyone listed in `AI_ALLOWED_EMAILS`.
 
 ## How the data is organized
 
@@ -70,6 +77,6 @@ Every table is scoped by Postgres row-level security to `auth.uid()`, so there's
 The project is intentionally small and flat so it's easy to grow:
 
 - **New pages**: add a folder under `app/`, e.g. `app/stats/page.js`, for a hours-per-week chart or a domain-weighted score predictor.
-- **New tables**: add them to `supabase/schema.sql`, re-run the new `create table` + `create policy` statements in the SQL Editor.
+- **New tables**: add the next `supabase/schema_vN.sql` with the `create table` + `create policy` statements, and run it in the SQL Editor.
 - **New components**: drop them in `components/` and import into `Dashboard.js` or a new page.
 - **Practice exam scores**: a natural next addition — a `mock_exams` table (date, score, domain breakdown) plus a small chart, to track your Leg 3 practice-exam trend over time.
