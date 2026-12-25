@@ -8,7 +8,7 @@ your account across every device.
 
 1. Create a project at supabase.com (or use an existing one).
 2. Open **SQL Editor → New query**, paste the contents of `supabase/schema.sql`, and run it. This creates the four tables (`settings`, `modules_progress`, `sessions`, `cards`) with row-level security so each signed-in user only ever sees their own rows.
-3. Open a new SQL Editor query, paste `supabase/schema_v2.sql`, and run it. This adds image support to flashcards, a `notes` table, and a public `media` storage bucket with policies so each user can only upload/edit/delete their own files (read is public — files are only reachable via their exact, random URL). Then run the remaining `supabase/schema_v*.sql` files in number order.
+3. Open a new SQL Editor query, paste `supabase/schema_v2.sql`, and run it. This adds image support to flashcards, a `notes` table, and a public `media` storage bucket with policies so each user can only upload/edit/delete their own files (read is public — files are only reachable via their exact, random URL). Then run the remaining `supabase/schema_v*.sql` files in number order. Later ones run by themselves (see Checks).
 4. Go to **Authentication → Providers** and confirm **Email** is enabled (it is by default). This app signs in with an emailed code — no passwords to manage. The email template must include the code (`{{ .Token }}`).
 5. Go to **Authentication → URL Configuration** and set:
    - **Site URL**: your production URL (e.g. `https://study.yourdomain.com`)
@@ -34,6 +34,7 @@ Visit `http://localhost:3000`, sign in with your email, and enter the code Supab
 3. Under **Environment Variables**, add:
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - `MIGRATION_DATABASE_URL`, for **Production** only: in Supabase, **Connect → Session pooler**, with your database password filled in. Keep it out of `.env.local` and the repository.
    - the others in `.env.local.example`, for the AI features and the Notes feed
 4. Deploy.
 5. In **Project Settings → Domains**, add your custom domain and follow Vercel's DNS instructions.
@@ -42,6 +43,8 @@ Visit `http://localhost:3000`, sign in with your email, and enter the code Supab
 ## Checks
 
 `npm run build` runs the tests and then the production build. GitHub Actions and Vercel both run it, so a failing test stops a deploy.
+
+A production deploy on Vercel then runs any `supabase/schema_vN.sql` that has not run yet, all or nothing, before the new version goes live (`scripts/release-db.mjs`). Previews never touch the database.
 
 The AI features work for every signed-in user, up to `AI_DAILY_LIMIT` requests a day each (default 30). The owner (`ADMIN_EMAIL` in `lib/constants.js`) has no limit.
 
@@ -77,6 +80,6 @@ Every table is scoped by Postgres row-level security to `auth.uid()`, so there's
 The project is intentionally small and flat so it's easy to grow:
 
 - **New pages**: add a folder under `app/`, e.g. `app/stats/page.js`, for a hours-per-week chart or a domain-weighted score predictor.
-- **New tables**: add the next `supabase/schema_vN.sql` with the `create table` + `create policy` statements, and run it in the SQL Editor.
+- **New tables**: add the next `supabase/schema_vN.sql` with the `create table` + `create policy` statements. The next production deploy runs it.
 - **New components**: drop them in `components/` and import into `Dashboard.js` or a new page.
 - **Practice exam scores**: a natural next addition — a `mock_exams` table (date, score, domain breakdown) plus a small chart, to track your Leg 3 practice-exam trend over time.

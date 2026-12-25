@@ -23,8 +23,9 @@ owner, if any: $ARGUMENTS
 5. **Push.** If on main, make a branch first. Commit with a message that says
    what changed for the user, then push the branch.
 6. **Report**, briefly: what changed, what was checked and what was not, and
-   anything the owner must do first, such as running a new `schema_vN.sql` in
-   Supabase or adding a variable in Vercel.
+   anything the owner must do first, such as adding a variable in Vercel. Say in
+   plain words what a new `schema_vN.sql` will do to the live database. If it
+   needs an `-- approved:` line, ask for that by itself.
 7. **Ask** whether to merge to main, which puts it live. Merge only on a clear
    yes given after that report, and only once any step from 6 is done. Afterwards,
    check that the deployment succeeded.

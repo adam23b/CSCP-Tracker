@@ -26,7 +26,8 @@ Installed as a PWA on iPhone. This repository is public: no secrets in it.
 - `lib/` — constants (modules, phases, SRS steps, ADMIN_EMAIL), todayEngine,
   readiness, aiAccess (sign-in and daily limit for the AI routes), storage (media bucket),
   menu, supabaseClient, useSession
-- `tests/` — Vitest, for `lib/` logic and access to the AI routes
+- `scripts/release-db.mjs` — runs new `supabase/` files as part of a production deploy
+- `tests/` — Vitest, for `lib/` logic, access to the AI routes and the release checks
 - `components/AppBar.js` and `lib/menu.js` are copies of files in the Tracker
   and Health repositories. Change them all together.
 
@@ -45,9 +46,16 @@ Installed as a PWA on iPhone. This repository is public: no secrets in it.
   match ADMIN_EMAIL in `lib/constants.js`.
 
 Schema changes: add the next `supabase/schema_vN.sql` after the highest number
-there (additive, IF NOT EXISTS style). Nothing applies it automatically: the
-owner runs it by hand in the Supabase SQL Editor, before the code that needs it
-is deployed.
+there, and never edit one that has run. The production deploy runs it, once, just
+before the new version goes live. Nobody runs it by hand, and Claude never needs
+the database password.
+- New tables need RLS and an owner policy. The release stops without RLS.
+- Add first, remove later: the live version runs against the new database for a
+  moment, and again after a rollback. Remove a column or table in a later
+  release, once nothing reads it.
+- Anything that can lose or rewrite data stops the release until the file has an
+  `-- approved: <what, and why it is safe>` line. Ask the owner before adding
+  one, and have a backup first. Never add it unasked.
 
 ## Conventions
 - Dark maritime theme: CSS vars in `app/globals.css` (--bg, --panel, --amber,
@@ -62,12 +70,15 @@ is deployed.
 
 ## Environment
 - `.env.local.example` lists every variable. `.env.local` is never committed;
-  the same variables are set in Vercel.
+  the same variables are set in Vercel. `MIGRATION_DATABASE_URL` is only ever in
+  Vercel, for Production: it can change or delete everything.
 - Owner is on Windows; prefer cross-platform commands.
 
 ## Validate before pushing
 - `npm run build` must pass. It runs the tests first (`npm test` runs them
   alone). Placeholder Supabase values in `.env.local` are fine for building.
 - Work on a branch and merge to main when ready: main deploys straight to
-  production. Vercel runs the same build, so failing tests block the deploy.
+  production. Vercel runs `npm run vercel-build`: the same build, then the new
+  `supabase/` files. If either fails, the live version and the database stay as
+  they were; the build log says why on a line starting `[database] STOPPED`.
 - `/ship` runs the whole routine. Update this file when a change makes it untrue.
