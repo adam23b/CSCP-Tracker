@@ -20,7 +20,8 @@ const say = (text) => console.log(`[database] ${text}`);
 
 /**
  * schema.sql to schema_v10.sql were run by hand, before there was a record. The
- * first release looks for what each one made, and then records it as done.
+ * first release looks for what each one made, and records it as done. One that was
+ * missed is run then: all but schema.sql are written to be safe to run again.
  */
 const BY_HAND = {
   "schema.sql": ["settings", "modules_progress", "sessions", "cards"],
@@ -93,8 +94,9 @@ async function release(connection) {
       if (!empty) {
         for (const [name, made] of Object.entries(BY_HAND)) {
           const missing = made.filter((item) => !there.has(item));
-          if (missing.length) throw new Error(`${name} does not seem to have been run: ${missing.join(", ")} not found.`);
-          await record(name);
+          if (missing.length === 0) await record(name);
+          else if (name === "schema.sql") throw new Error(`This is not the CSCP database: ${missing.join(", ")} not found.`);
+          else say(`${name} was never run (no ${missing.join(", ")}), so it will be now.`);
         }
         say(`recorded ${done.size} files already run by hand.`);
       }
