@@ -3,7 +3,7 @@
 // - Pages: network-first with cache fallback (so deploys are picked up promptly,
 //   but the app still opens offline)
 // - Supabase API calls are never intercepted
-const VERSION = "v1";
+const VERSION = "v2";
 const SHELL = ["/", "/dock", "/notes", "/plan", "/how-it-works", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (e) => {
