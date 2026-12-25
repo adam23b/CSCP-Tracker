@@ -24,7 +24,7 @@ Installed as a PWA on iPhone. This repository is public: no secrets in it.
   (these call Claude); `today` (read-only feed for the Notes app, authorised by
   a shared secret)
 - `lib/` — constants (modules, phases, SRS steps, ADMIN_EMAIL), todayEngine,
-  readiness, aiAccess (who may use the AI routes), storage (media bucket),
+  readiness, aiAccess (sign-in and daily limit for the AI routes), storage (media bucket),
   menu, supabaseClient, useSession
 - `tests/` — Vitest, for `lib/` logic and access to the AI routes
 - `components/AppBar.js` and `lib/menu.js` are copies of files in the Tracker
@@ -40,6 +40,7 @@ Installed as a PWA on iPhone. This repository is public: no secrets in it.
 - `notes` — title, content, module_id (null = General), image_paths[],
   functional_area, session, deleted_at (soft delete: set = in Trash)
 - `quiz_scores` — score 0–100 per module + functional area
+- `ai_usage` — AI requests per user per UTC day; only `use_ai_call()` writes it
 - `share_deck()` — copies the owner's deck to another user. Its admin email must
   match ADMIN_EMAIL in `lib/constants.js`.
 
@@ -54,9 +55,10 @@ is deployed.
 - No CSS framework; plain global CSS classes.
 - Respect iOS safe areas (env(safe-area-inset-*)) — body and Dock already do.
 - Keep client-side data access direct via supabase-js; RLS is the security layer.
-- Every route that calls Claude starts with `refuseAiAccess(request)`: being
-  signed in is not enough, because each call costs the owner money. A test fails
-  if a new AI route is missing from its list.
+- The AI features are for every signed-in user. Each call costs the owner money,
+  so every route that calls Claude starts with `refuseAiAccess(request)`, which
+  checks sign-in and a daily limit per user (AI_DAILY_LIMIT; the owner has
+  none). A test fails if a new AI route is missing from its list.
 
 ## Environment
 - `.env.local.example` lists every variable. `.env.local` is never committed;

@@ -1,10 +1,15 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dailyAiLimit } from "../lib/aiAccess";
 import { ADMIN_EMAIL } from "../lib/constants";
 
-const { getUser, askClaude } = vi.hoisted(() => ({ getUser: vi.fn(), askClaude: vi.fn() }));
-vi.mock("@supabase/supabase-js", () => ({ createClient: () => ({ auth: { getUser } }) }));
+const { createClient, getUser, rpc, askClaude } = vi.hoisted(() => {
+  const getUser = vi.fn();
+  const rpc = vi.fn();
+  return { getUser, rpc, askClaude: vi.fn(), createClient: vi.fn(() => ({ auth: { getUser }, rpc })) };
+});
+vi.mock("@supabase/supabase-js", () => ({ createClient }));
 vi.mock("@anthropic-ai/sdk", () => ({
   default: class {
     messages = { create: askClaude };
@@ -41,10 +46,12 @@ const signedInAs = (email) => getUser.mockResolvedValue({ data: { user: { email 
 
 beforeEach(() => {
   vi.stubEnv("ANTHROPIC_API_KEY", "test");
-  vi.stubEnv("AI_ALLOWED_EMAILS", "");
-  getUser.mockReset();
+  vi.stubEnv("AI_DAILY_LIMIT", "");
+  signedInAs("student@example.com");
+  rpc.mockReset().mockResolvedValue({ data: true, error: null });
   askClaude.mockReset().mockResolvedValue({ stop_reason: "refusal", content: [] });
 });
+afterEach(() => vi.restoreAllMocks());
 
 it("knows a request body for every AI route", () => {
   expect([...aiRoutes].sort()).toEqual(Object.keys(BODIES).sort());
@@ -62,27 +69,39 @@ describe.each(aiRoutes)("/api/%s", (route) => {
     expect(askClaude).not.toHaveBeenCalled();
   });
 
-  it("refuses a signed-in stranger without spending anything", async () => {
-    signedInAs("stranger@example.com");
-    expect((await call(route)).status).toBe(403);
-    expect(askClaude).not.toHaveBeenCalled();
-  });
-
-  it("lets the owner through", async () => {
-    signedInAs(ADMIN_EMAIL.toUpperCase());
+  it("lets a signed-in user through, and counts the request", async () => {
     await call(route);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("use_ai_call", { daily_limit: 30 });
     expect(askClaude).toHaveBeenCalledOnce();
   });
 
-  it("lets someone on the allowed list through", async () => {
-    vi.stubEnv("AI_ALLOWED_EMAILS", "a@example.com, Friend@Example.com");
-    signedInAs("friend@example.com");
+  it("stops a user who has reached the limit", async () => {
+    rpc.mockResolvedValue({ data: false, error: null });
+    expect((await call(route)).status).toBe(429);
+    expect(askClaude).not.toHaveBeenCalled();
+  });
+
+  it("refuses when requests cannot be counted", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    rpc.mockResolvedValue({ data: null, error: { message: "no such function" } });
+    expect((await call(route)).status).toBe(503);
+    expect(askClaude).not.toHaveBeenCalled();
+  });
+
+  it("never limits the owner", async () => {
+    rpc.mockResolvedValue({ data: false, error: null });
+    signedInAs(ADMIN_EMAIL.toUpperCase());
     await call(route);
     expect(askClaude).toHaveBeenCalledOnce();
   });
 });
 
-it("refuses an account with no email, even when the list is blank", async () => {
-  signedInAs(undefined);
-  expect((await call("explain-card")).status).toBe(403);
+it.each([["5", 5], ["0", 0], ["", 30], ["lots", 30], ["-1", 30]])("reads AI_DAILY_LIMIT %j as %i", (raw, limit) => {
+  vi.stubEnv("AI_DAILY_LIMIT", raw);
+  expect(dailyAiLimit()).toBe(limit);
+});
+
+it("asks the database as the caller, not as an anonymous visitor", async () => {
+  await call("explain-card", "their-token");
+  expect(createClient.mock.lastCall[2].global.headers.Authorization).toBe("Bearer their-token");
 });

@@ -43,7 +43,7 @@ Visit `http://localhost:3000`, sign in with your email, and enter the code Supab
 
 `npm run build` runs the tests and then the production build. GitHub Actions and Vercel both run it, so a failing test stops a deploy.
 
-The AI features work for the owner (`ADMIN_EMAIL` in `lib/constants.js`) and anyone listed in `AI_ALLOWED_EMAILS`.
+The AI features work for every signed-in user, up to `AI_DAILY_LIMIT` requests a day each (default 30). The owner (`ADMIN_EMAIL` in `lib/constants.js`) has no limit.
 
 ## How the data is organized
 
