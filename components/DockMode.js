@@ -20,6 +20,7 @@ export default function DockMode({ session }) {
   const [startedAt] = useState(() => Date.now());
   const [graded, setGraded] = useState({ again: 0, good: 0, easy: 0 });
   const touchStart = useRef(null);
+  const notesRef = useRef(null);
   const [drag, setDrag] = useState({ x: 0, y: 0, active: false });
 
   // Auto-logging: tally reviews per module across the whole Dock visit.
@@ -163,8 +164,14 @@ export default function DockMode({ session }) {
   }
 
   // --- Touch gestures: left = Again, right = Good, up = Easy (only once revealed) ---
+  // A finger on the saved notes is there to scroll them, so it never moves the card.
   function onTouchStart(e) {
     if (!revealed) return;
+    if ([...e.touches].some((touch) => notesRef.current?.contains(touch.target))) {
+      touchStart.current = null;
+      setDrag({ x: 0, y: 0, active: false });
+      return;
+    }
     const t = e.touches[0];
     touchStart.current = { x: t.clientX, y: t.clientY };
     setDrag({ x: 0, y: 0, active: true });
@@ -323,7 +330,7 @@ export default function DockMode({ session }) {
                 <button className="dock-context-toggle" onClick={() => setShowContext((s) => !s)}>
                   📝 Saved notes {showContext ? "▾" : "▸"}
                 </button>
-                {showContext && <div className="dock-context-body">{card.context}</div>}
+                {showContext && <div ref={notesRef} className="dock-context-body">{card.context}</div>}
               </div>
             )}
           </>
