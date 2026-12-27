@@ -4,6 +4,7 @@ import Link from "next/link";
 import { supabase } from "../lib/supabaseClient";
 import { MODULES, STEP_DAYS, dayStr } from "../lib/constants";
 import { publicUrl } from "../lib/storage";
+import { reviewSaves } from "../lib/reviewSaves";
 import ExplainModal from "./ExplainModal";
 
 // Swipe thresholds (px)
@@ -145,7 +146,7 @@ export default function DockMode({ session }) {
     d.setDate(d.getDate() + STEP_DAYS[step]);
     const due_date = dayStr(d);
 
-    supabase.from("cards").update({ step, due_date }).eq("id", card.id).then(() => {});
+    reviewSaves.save(card.id, { step, due_date }); // SaveWarning reports a failure
     // Keep the master list in sync so re-filtering reflects the new schedule.
     setAllCards((cs) => (cs || []).map((x) => (x.id === card.id ? { ...x, step, due_date } : x)));
 
