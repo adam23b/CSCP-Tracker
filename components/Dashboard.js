@@ -3,10 +3,12 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
 import { MODULES, STEP_DAYS, dayStr, phaseBoundaries, currentPhaseIndex } from "../lib/constants";
 import { uploadImage, publicUrl, deleteImage, newImagePath } from "../lib/storage";
+import { useToday } from "../lib/useToday";
 import TodayPlan from "./TodayPlan";
 
 export default function Dashboard({ session }) {
   const userId = session.user.id;
+  const today = useToday();
   const [loading, setLoading] = useState(true);
   const [settings, setSettings] = useState(null); // {start_date, exam_date, target_hours}
   const [progress, setProgress] = useState({}); // {module_id: status}
@@ -109,10 +111,7 @@ export default function Dashboard({ session }) {
     [progress]
   );
 
-  const dueCards = useMemo(() => {
-    const today = dayStr(new Date());
-    return cards.filter((c) => c.due_date <= today);
-  }, [cards]);
+  const dueCards = useMemo(() => cards.filter((c) => c.due_date <= today), [cards, today]);
 
   const bounds = settings ? phaseBoundaries(settings.start_date, settings.exam_date) : [];
   const curPhase = settings ? currentPhaseIndex(settings.start_date, settings.exam_date) : 0;

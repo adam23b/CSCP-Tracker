@@ -37,6 +37,8 @@ Installed as a PWA on iPhone. This repository is public: no secrets in it.
 - `sessions` — granular study log: module_id, minutes, logged_at
 - `cards` — flashcards: front, back, image_path, step (0–6), due_date, topic,
   functional_area, exam_priority (high | medium | low), context (saved answers).
+  due_date is a calendar date where the user is: a new day starts at midnight on
+  their device, wherever they travel. Get dates from `dayStr`, never from UTC.
   SRS intervals: STEP_DAYS = [1,3,7,14,30,60,120]; Again→0, Good→+1, Easy→+2
 - `notes` — title, content, module_id (null = General), image_paths[],
   functional_area, session, deleted_at (soft delete: set = in Trash)
