@@ -25,7 +25,7 @@ Installed as a PWA on iPhone. This repository is public: no secrets in it.
   a shared secret)
 - `lib/` — constants (modules, phases, SRS steps, ADMIN_EMAIL), todayEngine,
   readiness, aiAccess (sign-in and daily limit for the AI routes), storage (media bucket),
-  menu, supabaseClient, useSession
+  reviewSaves (every card review is saved through it, so a failure is shown), menu, supabaseClient, useSession
 - `scripts/release-db.mjs` — runs new `supabase/` files as part of a production deploy
 - `tests/` — Vitest, for `lib/` logic, access to the AI routes and the release checks
 - `components/AppBar.js` and `lib/menu.js` are copies of files in the Tracker

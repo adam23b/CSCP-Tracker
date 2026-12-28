@@ -467,6 +467,14 @@ button.rd-row:hover { background: var(--panel-alt); }
 .pr-rev-a { font-size: 12px; color: var(--teal); margin: 6px 0; }
 .pr-rev-r { font-size: 12px; color: var(--muted); line-height: 1.55; }
 
+/* --- a card review that didn't save (under the app bar; at the top in the Dock, clear of the grade buttons) --- */
+.save-warning { position: sticky; z-index: 9; top: calc(50px + env(safe-area-inset-top, 0px)); max-width: 640px; margin: 0 auto 18px; display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: #3A1D24; border: 1px solid var(--danger); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+body:has(.dock) .save-warning { position: fixed; z-index: 45; top: max(8px, env(safe-area-inset-top)); left: 3vw; right: 3vw; margin: 0 auto; }
+.save-warning-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 1.35; }
+.save-warning-text strong { font-size: 13.5px; }
+.save-warning-retry { flex: none; background: var(--danger); color: var(--bg); font-weight: 700; padding: 10px 12px; }
+.save-warning-close { flex: none; background: transparent; border: none; color: var(--text); padding: 10px 8px; }
+
 /* --- app switcher bar (shared look across Notes, Tracker and CSCP) --- */
 .appbar {
   position: sticky; top: 0; z-index: 10;

@@ -4,6 +4,7 @@ import { supabase } from "../lib/supabaseClient";
 import { MODULES, STEP_DAYS, dayStr, phaseBoundaries, currentPhaseIndex } from "../lib/constants";
 import { uploadImage, publicUrl, deleteImage, newImagePath } from "../lib/storage";
 import { useToday } from "../lib/useToday";
+import { reviewSaves } from "../lib/reviewSaves";
 import TodayPlan from "./TodayPlan";
 
 export default function Dashboard({ session }) {
@@ -32,6 +33,12 @@ export default function Dashboard({ session }) {
     loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Also covers a review from the Dock that is saved after this page has loaded.
+  useEffect(
+    () => reviewSaves.onSaved((id, change) => setCards((cs) => cs.map((c) => (c.id === id ? { ...c, ...change } : c)))),
+    []
+  );
 
   async function loadAll() {
     setLoading(true);
@@ -195,8 +202,8 @@ export default function Dashboard({ session }) {
     const d = new Date();
     d.setDate(d.getDate() + STEP_DAYS[step]);
     const due_date = dayStr(d);
-    await supabase.from("cards").update({ step, due_date }).eq("id", card.id);
-    setCards((cs) => cs.map((c) => (c.id === card.id ? { ...c, step, due_date } : c)));
+    // If this fails the card stays due here, and SaveWarning says why.
+    await reviewSaves.save(card.id, { step, due_date });
     setRevealedId(null);
   }
 
