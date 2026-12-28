@@ -1,6 +1,7 @@
 import "./globals.css";
 import AppSwitcher from "../components/AppSwitcher";
 import RegisterSW from "../components/RegisterSW";
+import SaveWarning from "../components/SaveWarning";
 
 export const metadata = {
   title: "CSCP Route — Study Tracker",
@@ -36,6 +37,7 @@ export default function RootLayout({ children }) {
       <body>
         <RegisterSW />
         <AppSwitcher />
+        <SaveWarning />
         {children}
       </body>
     </html>
