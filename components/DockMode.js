@@ -3,9 +3,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "../lib/supabaseClient";
 import { MODULES, STEP_DAYS, dayStr } from "../lib/constants";
-import { publicUrl } from "../lib/storage";
+import { publicUrl, showImage } from "../lib/storage";
 import { reviewSaves } from "../lib/reviewSaves";
 import ExplainModal from "./ExplainModal";
+import PictureViewer from "./PictureViewer";
 
 // Swipe thresholds (px)
 const SWIPE_X = 80;
@@ -28,6 +29,7 @@ export default function DockMode({ session }) {
   const reviewsByModuleRef = useRef({});
   const loggedRef = useRef(false);
   const [explainCard, setExplainCard] = useState(null);
+  const [zoomed, setZoomed] = useState(false); // the card's picture is full screen
   const [showContext, setShowContext] = useState(false);
 
   // Reflect a saved "Ask Claude" answer on the current card immediately.
@@ -197,7 +199,7 @@ export default function DockMode({ session }) {
     function onKey(e) {
       // Don't hijack keys while typing in a field or when the explain modal is open.
       const el = e.target;
-      if (explainCard || (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable))) return;
+      if (explainCard || zoomed || (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable))) return;
       if (e.key === " " || e.key === "Enter") {
         e.preventDefault();
         if (!revealed && card) setRevealed(true);
@@ -210,7 +212,7 @@ export default function DockMode({ session }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [revealed, card, leaving, explainCard]);
+  }, [revealed, card, leaving, explainCard, zoomed]);
 
   const moduleName = useMemo(() => {
     if (!card) return "";
@@ -322,7 +324,14 @@ export default function DockMode({ session }) {
           {card.exam_priority === "high" && <span className="dock-prio">★ High-yield</span>}
         </div>
         <div className="dock-front">{card.front}</div>
-        {card.image_path && <img className="dock-image" src={publicUrl(card.image_path)} alt="" />}
+        {showImage(card.image_path, revealed) && (
+          <img
+            className="dock-image"
+            src={publicUrl(card.image_path)}
+            alt="Diagram. Tap to enlarge."
+            onClick={(e) => { e.stopPropagation(); setZoomed(true); }}
+          />
+        )}
         {revealed ? (
           <>
             <div className="dock-back">{card.back}</div>
@@ -366,6 +375,8 @@ export default function DockMode({ session }) {
         <Link href="/" className="dock-exit">Exit</Link>
         <span className="dock-keys">swipe ← again · → good · ↑ easy</span>
       </div>
+
+      {zoomed && <PictureViewer src={publicUrl(card.image_path)} onClose={() => setZoomed(false)} />}
 
       {explainCard && (
         <ExplainModal

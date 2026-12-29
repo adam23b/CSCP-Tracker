@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
 import { MODULES, STEP_DAYS, dayStr, phaseBoundaries, currentPhaseIndex } from "../lib/constants";
-import { uploadImage, publicUrl, deleteImage, newImagePath } from "../lib/storage";
+import PictureViewer from "./PictureViewer";
+import { uploadImage, publicUrl, deleteImage, newImagePath, showImage } from "../lib/storage";
 import { useToday } from "../lib/useToday";
 import { reviewSaves } from "../lib/reviewSaves";
 import TodayPlan from "./TodayPlan";
@@ -25,6 +26,7 @@ export default function Dashboard({ session }) {
   const [cardModule, setCardModule] = useState(1);
   const [cardFront, setCardFront] = useState("");
   const [cardBack, setCardBack] = useState("");
+  const [zoomed, setZoomed] = useState(null); // path of the picture shown full screen
   const [cardImageFile, setCardImageFile] = useState(null);
   const [logModule, setLogModule] = useState(1);
   const [logMinutes, setLogMinutes] = useState("");
@@ -210,6 +212,7 @@ export default function Dashboard({ session }) {
   async function saveCardEdit(id, front, back, module_id, newImageFile, removeImage) {
     const existing = cards.find((c) => c.id === id);
     let image_path = existing?.image_path || null;
+    const folder = image_path?.split("/")[1] || "cards"; // a new picture shows when the old one did
 
     if (removeImage && image_path) {
       await deleteImage(image_path);
@@ -218,7 +221,7 @@ export default function Dashboard({ session }) {
     if (newImageFile) {
       if (image_path) await deleteImage(image_path);
       const ext = (newImageFile.name.split(".").pop() || "png").toLowerCase();
-      image_path = newImagePath(userId, "cards", ext);
+      image_path = newImagePath(userId, folder, ext);
       await uploadImage(image_path, newImageFile);
     }
 
@@ -329,7 +332,14 @@ export default function Dashboard({ session }) {
               <div className="due-card">
                 <div className="tag">M{currentDue.module_id} · {currentDueModule?.title.split(",")[0]}</div>
                 <div className="front">{currentDue.front}</div>
-                {currentDue.image_path && <img className="card-image" src={publicUrl(currentDue.image_path)} alt="" />}
+                {showImage(currentDue.image_path, revealedId === currentDue.id) && (
+                  <img
+                    className="card-image"
+                    src={publicUrl(currentDue.image_path)}
+                    alt="Diagram. Tap to enlarge."
+                    onClick={() => setZoomed(currentDue.image_path)}
+                  />
+                )}
                 {revealedId === currentDue.id && <div className="back">{currentDue.back}</div>}
                 {revealedId !== currentDue.id ? (
                   <button className="ghost" onClick={() => setRevealedId(currentDue.id)}>Show answer</button>
@@ -415,6 +425,8 @@ export default function Dashboard({ session }) {
           <div className="footer-note">Route started {settings.start_date} · legs rescale automatically if you move your exam date.</div>
         </div>
       </div>
+
+      {zoomed && <PictureViewer src={publicUrl(zoomed)} onClose={() => setZoomed(null)} />}
 
       <div className="footer-note">Synced to your account — signed in as {session.user.email}.</div>
     </div>

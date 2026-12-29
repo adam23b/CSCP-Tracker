@@ -26,6 +26,10 @@ Installed as a PWA on iPhone. This repository is public: no secrets in it.
 - `lib/` — constants (modules, phases, SRS steps, ADMIN_EMAIL), todayEngine,
   readiness, aiAccess (sign-in and daily limit for the AI routes), storage (media bucket),
   reviewSaves (every card review is saved through it, so a failure is shown), menu, supabaseClient, useSession
+  - Generate from a whole lesson: savedPage and lessonFile (read a saved `.mhtml`
+    page in the browser; nothing in it may run or load), pictures (shrink and
+    redraw), lessonParts (split into requests that fit the AI route and Vercel's
+    4.5 MB body limit)
 - `scripts/release-db.mjs` — runs new `supabase/` files as part of a production deploy
 - `tests/` — Vitest, for `lib/` logic, access to the AI routes and the release checks
 - `components/AppBar.js` and `lib/menu.js` are copies of files in the Tracker
@@ -40,6 +44,9 @@ Installed as a PWA on iPhone. This repository is public: no secrets in it.
   due_date is a calendar date where the user is: a new day starts at midnight on
   their device, wherever they travel. Get dates from `dayStr`, never from UTC.
   SRS intervals: STEP_DAYS = [1,3,7,14,30,60,120]; Again→0, Good→+1, Easy→+2
+  image_path is `{user_id}/cards/…` when the picture shows with the question and
+  `{user_id}/answers/…` when it shows only with the answer (`showImage` in `lib/storage.js`).
+  Every card and note has its own copy of a picture: deleting one deletes its file.
 - `notes` — title, content, module_id (null = General), image_paths[],
   functional_area, session, deleted_at (soft delete: set = in Trash)
 - `quiz_scores` — score 0–100 per module + functional area
