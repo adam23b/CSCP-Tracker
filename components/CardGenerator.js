@@ -1,7 +1,11 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
 import { MODULES, dayStr } from "../lib/constants";
+import { cardImageFolder, deleteImages, newImagePath, uploadImage } from "../lib/storage";
+import { readLesson } from "../lib/lessonFile";
+import { splitLesson } from "../lib/lessonParts";
+import { pictureFromBlob, toBase64 } from "../lib/pictures";
 
 const PRIORITY_LABEL = { high: "High-yield", medium: "Medium", low: "Low" };
 
@@ -21,6 +25,29 @@ export default function CardGenerator({ session }) {
   const [summaryOnlySaved, setSummaryOnlySaved] = useState(false);
   const [savingSummaryOnly, setSavingSummaryOnly] = useState(false);
 
+  // Diagrams from a saved lesson, or pasted: [{ n, blob, url, caption, keep }]
+  const [pictures, setPictures] = useState([]);
+  const nextNumber = useRef(1);
+  const [reading, setReading] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [fileWarning, setFileWarning] = useState("");
+  const [progress, setProgress] = useState(null); // { part, total } while generating
+  const [unfinished, setUnfinished] = useState(null); // parts of a long lesson still to do
+
+  const kept = pictures.filter((p) => p.keep);
+  const parts = splitLesson(notes, kept.map((p) => ({ n: p.n, size: p.blob.size })));
+
+  // Dropping a file beside the box would otherwise replace the app with that file.
+  useEffect(() => {
+    const block = (e) => e.preventDefault();
+    window.addEventListener("dragover", block);
+    window.addEventListener("drop", block);
+    return () => {
+      window.removeEventListener("dragover", block);
+      window.removeEventListener("drop", block);
+    };
+  }, []);
+
   const areasFor = (id) => MODULES.find((m) => m.id === parseInt(id))?.areas || [];
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState("");
@@ -31,45 +58,130 @@ export default function CardGenerator({ session }) {
   const [savedCount, setSavedCount] = useState(0);
   const [savedNote, setSavedNote] = useState(false);
 
-  async function generate() {
-    if (notes.trim().length < 20) {
-      setError("Paste a bit more text to generate cards from.");
+  async function addFiles(fileList) {
+    const files = Array.from(fileList);
+    if (!files.length || reading) return;
+    setReading(true);
+    setError("");
+    setFileWarning("");
+    const problems = [];
+    try {
+      for (const file of files) {
+        let added = [];
+        try {
+          if (file.type.startsWith("image/")) {
+            const picture = await pictureFromBlob(file);
+            added = [{ n: nextNumber.current, blob: picture.blob, caption: "", keep: true }];
+          } else {
+            const lesson = await readLesson(file, nextNumber.current);
+            if (!lesson) {
+              problems.push(`"${file.name}" isn't a saved lesson. In Chrome or Edge press Ctrl+S and choose "Webpage, Single File".`);
+              continue;
+            }
+            added = lesson.pictures;
+            if (lesson.text) setNotes((t) => (t.trim() ? `${t.trim()}\n\n${lesson.text}` : lesson.text));
+            if (lesson.missing) {
+              problems.push(
+                `${lesson.missing === 1 ? "1 picture isn't" : `${lesson.missing} pictures aren't`} in "${file.name}". Scroll to the bottom of the lesson before saving it, or paste a screenshot of what's missing.`,
+              );
+            }
+          }
+        } catch {
+          problems.push(`"${file.name}" couldn't be read.`);
+          continue;
+        }
+        nextNumber.current += added.length;
+        const withUrls = added.map((p) => ({ ...p, url: URL.createObjectURL(p.blob) }));
+        setPictures((ps) => [...ps, ...withUrls]);
+      }
+    } finally {
+      setFileWarning(problems.join(" "));
+      setReading(false);
+    }
+  }
+
+  function onPaste(e) {
+    const images = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
+    // Text copied from Word arrives with a picture of itself: keep the text.
+    if (!images.length || e.clipboardData.getData("text/plain").trim()) return;
+    e.preventDefault();
+    addFiles(images);
+  }
+
+  function togglePicture(n) {
+    setPictures((ps) => ps.map((p) => (p.n === n ? { ...p, keep: !p.keep } : p)));
+  }
+
+  function clearLesson() {
+    pictures.forEach((p) => URL.revokeObjectURL(p.url));
+    setPictures([]);
+    setNotes("");
+    setFileWarning("");
+    setUnfinished(null);
+  }
+
+  function generate() {
+    if (notes.trim().length < 20 && !kept.length) {
+      setError("Paste a bit more text, or add a lesson file, to generate cards from.");
       return;
     }
-    setError("");
     setSavedCount(0);
     setSavedNote(false);
+    setCandidates(null);
+    setSummary("");
+    setNoteTitle("");
+    setSummaryOnlySaved(false);
+    runParts(parts, true);
+  }
+
+  // One request per part. Cards from finished parts stay if a later one fails.
+  async function runParts(todo, first) {
+    setError("");
+    setUnfinished(null);
     setGenerating(true);
+    let done = 0;
     try {
       const { data } = await supabase.auth.getSession();
       const token = data.session?.access_token;
-      const res = await fetch("/api/generate-cards", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token || ""}`,
-        },
-        body: JSON.stringify({ notes, summarize }),
-      });
-      const payload = await res.json();
-      if (!res.ok) {
-        setError(payload?.error || "Something went wrong. Try again.");
-        return;
+      for (const part of todo) {
+        setProgress({ part: done + 1, total: todo.length });
+        const diagrams = await Promise.all(
+          kept
+            .filter((p) => part.numbers.includes(p.n))
+            .map(async (p) => ({ number: p.n, type: p.blob.type, data: await toBase64(p.blob) })),
+        );
+        const res = await fetch("/api/generate-cards", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token || ""}`,
+          },
+          body: JSON.stringify({ notes: part.text, summarize, ...(diagrams.length ? { diagrams } : {}) }),
+        });
+        const payload = await res.json();
+        if (!res.ok) {
+          setError(payload?.error || "Something went wrong. Try again.");
+          break;
+        }
+        if (first && done === 0) {
+          if (payload.moduleId) {
+            setModuleId(String(payload.moduleId));
+            setAutoDetected(true);
+          }
+          const detectedAreas = areasFor(payload.moduleId || moduleId);
+          setFunctionalArea(payload.functionalArea || detectedAreas[0] || "");
+          setNoteTitle(payload.noteTitle || "");
+          setKeepSummary(!!payload.summary);
+        }
+        if (payload.summary) setSummary((s) => (s ? `${s}\n\n${payload.summary}` : payload.summary));
+        setCandidates((cs) => [...(cs || []), ...(payload.cards || []).map((c) => ({ ...c, keep: true }))]);
+        done += 1;
       }
-      if (payload.moduleId) {
-        setModuleId(String(payload.moduleId));
-        setAutoDetected(true);
-      }
-      const detectedAreas = areasFor(payload.moduleId || moduleId);
-      setFunctionalArea(payload.functionalArea || detectedAreas[0] || "");
-      setSummary(payload.summary || "");
-      setNoteTitle(payload.noteTitle || "");
-      setKeepSummary(!!payload.summary);
-      setSummaryOnlySaved(false);
-      setCandidates((payload.cards || []).map((c) => ({ ...c, keep: true })));
     } catch {
       setError("Couldn't reach the generator. Check your connection and try again.");
     } finally {
+      if (done < todo.length && !(first && done === 0)) setUnfinished(todo.slice(done));
+      setProgress(null);
       setGenerating(false);
     }
   }
@@ -86,7 +198,7 @@ export default function CardGenerator({ session }) {
   function addBlankCard() {
     setCandidates((cs) => [
       ...(cs || []),
-      { front: "", back: "", topic: "", exam_priority: "medium", priority_reason: "", keep: true },
+      { front: "", back: "", topic: "", exam_priority: "medium", priority_reason: "", diagram: 0, diagram_with_question: false, keep: true },
     ]);
   }
 
@@ -94,61 +206,96 @@ export default function CardGenerator({ session }) {
     (c) => c.keep && c.front.trim() && c.back.trim(),
   );
 
+  // Every card and note gets its own copy of a diagram, so deleting one never
+  // takes the picture away from another.
+  async function uploadPicture(picture, folder, uploaded) {
+    const path = newImagePath(userId, folder, picture.blob.type === "image/jpeg" ? "jpg" : "png");
+    await uploadImage(path, picture.blob);
+    uploaded.push(path);
+    return path;
+  }
+
   async function createCards() {
     if (keptCards.length === 0) return;
     setSaving(true);
     setError("");
+    const uploaded = [];
     try {
       const today = dayStr(new Date());
-      const rows = keptCards.map((c) => ({
+      const rows = [];
+      for (const c of keptCards) {
+        const picture = kept.find((p) => p.n === c.diagram);
+        rows.push({
+          user_id: userId,
+          module_id: parseInt(moduleId),
+          functional_area: functionalArea || null,
+          front: c.front.trim(),
+          back: c.back.trim(),
+          topic: c.topic.trim() || null,
+          exam_priority: c.exam_priority || null,
+          step: 0,
+          due_date: today,
+          image_path: picture
+            ? await uploadPicture(picture, cardImageFolder(c.diagram_with_question), uploaded)
+            : null,
+        });
+      }
+      const { error: insertError } = await supabase.from("cards").insert(rows);
+      if (insertError) throw insertError;
+      setSavedCount(rows.length);
+    } catch {
+      setError("Couldn't save the cards. Try again.");
+      await deleteImages(uploaded).catch(() => {});
+      setSaving(false);
+      return;
+    }
+
+    // Skip if the summary was already saved on its own via "Save summary to Notes".
+    if (keepSummary && summary.trim() && !summaryOnlySaved) {
+      if (!(await insertNote())) {
+        // Keep the summary on screen: its own button can save it.
+        setCandidates([]);
+        setError("The cards were saved, but the note wasn't. Use \"Save summary to Notes\" to try again.");
+        setSaving(false);
+        return;
+      }
+      setSavedNote(true);
+    } else {
+      setSavedNote(summaryOnlySaved);
+    }
+    setCandidates(null);
+    clearLesson();
+    setAutoDetected(false);
+    setFunctionalArea("");
+    setSummary("");
+    setNoteTitle("");
+    setSummarize(false);
+    setSummaryOnlySaved(false);
+    setSaving(false);
+  }
+
+  // Saves the summary with every kept diagram. Returns whether it worked.
+  async function insertNote() {
+    const uploaded = [];
+    try {
+      for (const p of kept) await uploadPicture(p, "notes", uploaded);
+      const captions = kept.some((p) => p.caption)
+        ? `\n\nDiagrams\n${kept.map((p, i) => `${i + 1}. ${p.caption || "Untitled"}`).join("\n")}`
+        : "";
+      const { error: noteError } = await supabase.from("notes").insert({
         user_id: userId,
         module_id: parseInt(moduleId),
         functional_area: functionalArea || null,
-        front: c.front.trim(),
-        back: c.back.trim(),
-        topic: c.topic.trim() || null,
-        exam_priority: c.exam_priority || null,
-        step: 0,
-        due_date: today,
-        image_path: null,
-      }));
-      const { error: insertError } = await supabase.from("cards").insert(rows);
-      if (insertError) {
-        setError("Couldn't save the cards. Try again.");
-        return;
-      }
-
-      let noteSaved = false;
-      // Skip if the summary was already saved on its own via "Save summary to Notes".
-      if (keepSummary && summary.trim() && !summaryOnlySaved) {
-        const { error: noteError } = await supabase.from("notes").insert(buildNoteRow());
-        noteSaved = !noteError;
-      }
-
-      setSavedCount(rows.length);
-      setSavedNote(noteSaved || summaryOnlySaved);
-      setCandidates(null);
-      setNotes("");
-      setAutoDetected(false);
-      setFunctionalArea("");
-      setSummary("");
-      setNoteTitle("");
-      setSummarize(false);
-      setSummaryOnlySaved(false);
-    } finally {
-      setSaving(false);
+        title: (noteTitle.trim() || functionalArea || "Summary").slice(0, 200),
+        content: summary.trim() + captions,
+        image_paths: uploaded,
+      });
+      if (noteError) throw noteError;
+      return true;
+    } catch {
+      await deleteImages(uploaded).catch(() => {});
+      return false;
     }
-  }
-
-  function buildNoteRow() {
-    return {
-      user_id: userId,
-      module_id: parseInt(moduleId),
-      functional_area: functionalArea || null,
-      title: (noteTitle.trim() || functionalArea || "Summary").slice(0, 200),
-      content: summary.trim(),
-      image_paths: [],
-    };
   }
 
   // Save just the study-note summary — no flashcards created.
@@ -156,17 +303,13 @@ export default function CardGenerator({ session }) {
     if (!summary.trim()) return;
     setSavingSummaryOnly(true);
     setError("");
-    try {
-      const { error: noteError } = await supabase.from("notes").insert(buildNoteRow());
-      if (noteError) {
-        setError("Couldn't save the note. Try again.");
-        return;
-      }
+    if (await insertNote()) {
       setSummaryOnlySaved(true);
       setKeepSummary(false); // don't also save it when creating cards
-    } finally {
-      setSavingSummaryOnly(false);
+    } else {
+      setError("Couldn't save the note. Try again.");
     }
+    setSavingSummaryOnly(false);
   }
 
   const keepableCount = (candidates || []).filter((c) => c.keep).length;
@@ -176,8 +319,48 @@ export default function CardGenerator({ session }) {
     <div className="cols">
       <div className="card">
         <h2>Generate flashcards</h2>
-        <div className="note-form">
-          <div className="eyebrow" style={{ marginBottom: -2 }}>Paste a section of notes or an ASCM lesson</div>
+        <div className="note-form" onPaste={onPaste}>
+          <div
+            className={`gen-drop ${dragOver ? "gen-drop-over" : ""}`}
+            onDragOver={() => setDragOver(true)}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => { setDragOver(false); addFiles(e.dataTransfer.files); }}
+          >
+            <div className="eyebrow">Add a whole lesson, with its diagrams</div>
+            <div className="gen-hint">
+              On your computer, open the lesson in Chrome or Edge and scroll to the bottom. Press Ctrl+S, choose
+              “Webpage, Single File”, then drop the file here. Pictures and screenshots work too.
+            </div>
+            <input
+              type="file"
+              accept=".mhtml,.mht,image/*"
+              multiple
+              disabled={reading || generating}
+              onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }}
+            />
+            {reading && <div className="gen-hint">Reading…</div>}
+          </div>
+          {fileWarning && <div className="gen-warning" role="alert">{fileWarning}</div>}
+          {pictures.length > 0 && (
+            <>
+              <div className="gen-pics-head">
+                <span>{kept.length} of {pictures.length} picture{pictures.length === 1 ? "" : "s"} included. Untick any you don&apos;t want.</span>
+                <button className="ghost small" onClick={clearLesson} disabled={generating || saving}>Clear all</button>
+              </div>
+              <div className="gen-pics">
+                {pictures.map((p) => (
+                  <label className={`gen-pic ${p.keep ? "" : "gen-pic-off"}`} key={p.n}>
+                    <img src={p.url} alt="" />
+                    <span>
+                      <input type="checkbox" checked={p.keep} disabled={generating || saving} onChange={() => togglePicture(p.n)} />
+                      {p.n}. {p.caption || "Picture"}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
+          <div className="eyebrow" style={{ marginBottom: -2 }}>Or paste notes, a lesson or a screenshot</div>
           <textarea
             placeholder="Paste study notes or lesson content here — a module section, definitions, worked examples… The module and topics are detected automatically."
             value={notes}
@@ -187,18 +370,30 @@ export default function CardGenerator({ session }) {
           <div className="gen-hint">
             Claude writes exam-focused, retention-oriented Q&amp;A cards, auto-tags each with a topic,
             and flags how likely each is to be tested. You review and edit before anything is saved.
-            Generation takes ~20–30 seconds (it checks the web to weight exam priority).
+            Generation takes ~20–30 seconds (it checks the web to weight exam priority), or longer with diagrams.
+            {parts.length > 1 && ` This lesson is long, so it will be done in ${parts.length} parts.`}
           </div>
           <label className="gen-summarize">
             <input type="checkbox" checked={summarize} onChange={(e) => setSummarize(e.target.checked)} />
             Also write a study-note summary into Notes
           </label>
           <div className="row">
-            <button onClick={generate} disabled={generating}>
-              {generating ? "Generating…" : "Generate flashcards"}
+            <button onClick={generate} disabled={generating || reading || saving}>
+              {!generating
+                ? "Generate flashcards"
+                : progress?.total > 1 ? `Generating part ${progress.part} of ${progress.total}…` : "Generating…"}
             </button>
           </div>
           {error && <div className="gen-error">{error}</div>}
+          {unfinished && (
+            <div className="gen-warning">
+              {unfinished.length === 1 ? "The last part" : `The last ${unfinished.length} parts`} of this lesson
+              {unfinished.length === 1 ? " has" : " have"} no cards yet. The cards from the rest are ready to review.
+              <div className="row" style={{ marginTop: 8 }}>
+                <button className="ghost small" onClick={() => runParts(unfinished, false)} disabled={saving}>Finish the lesson</button>
+              </div>
+            </div>
+          )}
           {savedCount > 0 && (
             <div className="gen-success">
               ✓ Added {savedCount} card{savedCount === 1 ? "" : "s"} to the deck — they're due today in the Dock.
@@ -276,7 +471,7 @@ export default function CardGenerator({ session }) {
                   onChange={(e) => setSummary(e.target.value)}
                 />
                 <div className="row" style={{ marginTop: 10 }}>
-                  <button className="ghost" onClick={saveSummaryOnly} disabled={savingSummaryOnly || summaryOnlySaved || !summary.trim()}>
+                  <button className="ghost" onClick={saveSummaryOnly} disabled={saving || generating || savingSummaryOnly || summaryOnlySaved || !summary.trim()}>
                     {summaryOnlySaved ? "✓ Saved to Notes" : savingSummaryOnly ? "Saving…" : "Save summary to Notes (no cards)"}
                   </button>
                 </div>
@@ -342,6 +537,33 @@ export default function CardGenerator({ session }) {
                       onChange={(e) => updateCard(i, "back", e.target.value)}
                       placeholder="Answer"
                     />
+                    {kept.length > 0 && (
+                      <>
+                        <label className="gen-field-label">Diagram</label>
+                        <div className="gen-diagram">
+                          <select
+                            value={kept.some((p) => p.n === c.diagram) ? c.diagram : 0}
+                            onChange={(e) => updateCard(i, "diagram", Number(e.target.value))}
+                          >
+                            <option value={0}>None</option>
+                            {kept.map((p) => <option key={p.n} value={p.n}>{p.n}. {p.caption || "Picture"}</option>)}
+                          </select>
+                          {kept.filter((p) => p.n === c.diagram).map((p) => (
+                            <div key={p.n} style={{ width: "100%" }}>
+                              <img src={p.url} alt="" />
+                              <label className="gen-summarize" style={{ marginTop: 6 }}>
+                                <input
+                                  type="checkbox"
+                                  checked={!!c.diagram_with_question}
+                                  onChange={(e) => updateCard(i, "diagram_with_question", e.target.checked)}
+                                />
+                                Show it with the question, not only with the answer
+                              </label>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
                     {c.priority_reason && (
                       <div className="gen-reason">Why this priority: {c.priority_reason}</div>
                     )}
@@ -351,7 +573,7 @@ export default function CardGenerator({ session }) {
             )}
 
             <div className="row" style={{ marginTop: 14 }}>
-              <button onClick={createCards} disabled={saving || keptCards.length === 0}>
+              <button onClick={createCards} disabled={saving || generating || keptCards.length === 0}>
                 {saving ? "Saving…" : `Create ${keptCards.length} card${keptCards.length === 1 ? "" : "s"}`}
               </button>
               <button className="ghost" onClick={addBlankCard}>Add a card</button>

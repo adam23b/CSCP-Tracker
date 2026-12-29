@@ -55,7 +55,7 @@ The AI features work for every signed-in user, up to `AI_DAILY_LIMIT` requests a
 - `sessions` — one row per logged study session (`module_id`, `minutes`, timestamp). Hours-per-module are summed from this on the fly, deliberately kept granular so you can build things like a "hours per week" chart later without touching the schema.
 - `cards` — flashcards, with a `step` (0–6) driving the spaced-repetition interval, a `due_date`, and an optional `image_path`.
 - `notes` — free-form notes with a title, text content, an optional module tag, and an array of attached image paths (uploaded photos or hand-drawn sketches).
-- Storage bucket `media` — every image (flashcard images, note images, drawn sketches) lives here under `{user_id}/cards/...` or `{user_id}/notes/...`, which is also how the RLS policies scope write access to the owner.
+- Storage bucket `media` — every image (flashcard images, note images, drawn sketches) lives here under `{user_id}/cards/...`, `{user_id}/answers/...` (shown only with the card's answer) or `{user_id}/notes/...`, which is also how the RLS policies scope write access to the owner.
 
 ## Pages
 

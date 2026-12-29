@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { refuseAiAccess } from "../../../lib/aiAccess";
 import { MODULES } from "../../../lib/constants";
+import { MAX_PART_BYTES, MAX_PART_CHARS, MAX_PART_DIAGRAMS } from "../../../lib/lessonParts";
 
 // Runs server-side only — the ANTHROPIC_API_KEY never reaches the browser.
 export const runtime = "nodejs";
@@ -29,14 +30,28 @@ const CARD_ITEM = {
   required: ["front", "back", "topic", "exam_priority", "priority_reason"],
 };
 
-function buildSchema(summarize) {
+// numbers: the diagrams sent with this material. Without any, cards have no diagram fields.
+function cardItem(numbers) {
+  if (!numbers.length) return CARD_ITEM;
+  return {
+    ...CARD_ITEM,
+    properties: {
+      ...CARD_ITEM.properties,
+      diagram: { type: "integer", enum: [0, ...numbers] },
+      diagram_with_question: { type: "boolean" },
+    },
+    required: [...CARD_ITEM.required, "diagram", "diagram_with_question"],
+  };
+}
+
+function buildSchema(summarize, numbers) {
   const schema = {
     type: "object",
     additionalProperties: false,
     properties: {
       module_id: { type: "integer", enum: [1, 2, 3, 4, 5, 6, 7, 8] },
       functional_area: { type: "string" },
-      cards: { type: "array", items: CARD_ITEM },
+      cards: { type: "array", items: cardItem(numbers) },
     },
     required: ["module_id", "functional_area", "cards"],
   };
@@ -51,6 +66,31 @@ function buildSchema(summarize) {
 const SUMMARY_DIRECTIVE = `ALSO WRITE A STUDY-NOTE SUMMARY (fields "note_title" and "summary"):
 - "note_title": a short, specific title (e.g. "Forecasting — methods & error measures").
 - "summary": a concise, well-structured study note of the material. Capture the exam-relevant essentials — key definitions, formulas (with their variables), distinctions, and decision rules — organised under short plain-text headings and bullet lists. Do NOT use Markdown tables (the notes view shows plain text). Tighten and clarify the material; do NOT just copy the source text. This is saved to the student's notes for review.`;
+
+const DIAGRAM_DIRECTIVE = `THE MATERIAL INCLUDES DIAGRAMS, each an image with a number. A marker such as [Diagram 3: caption] in the text shows where it belongs.
+- Read each diagram closely and write cards for what is testable in it: relationships, sequence, axes, quadrants, formulas.
+- "diagram": the number of the one diagram that helps the student understand or remember this card's answer, or 0 for none. Use 0 unless it truly illustrates the card. Never use logos, photos or decoration. Several cards may use the same diagram.
+- "diagram_with_question": true only when the question is about the diagram and cannot be answered without looking at it, and the diagram does not give the answer away. Otherwise false, and the student sees the diagram with the answer. Prefer questions that stand on their own.
+- Never write a diagram's number in a card, title or summary: the student does not see the numbers.`;
+
+const DIAGRAM_TYPES = ["image/png", "image/jpeg"];
+
+// Returns the diagrams to send to Claude, or null when the list is not usable.
+function readDiagrams(value) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_PART_DIAGRAMS) return null;
+  const numbers = new Set();
+  let size = 0;
+  for (const d of value) {
+    if (!Number.isInteger(d?.number) || d.number < 1 || numbers.has(d.number)) return null;
+    if (!DIAGRAM_TYPES.includes(d.type) || typeof d.data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(d.data)) return null;
+    numbers.add(d.number);
+    size += d.data.length;
+  }
+  // Base64 is a third longer than the bytes it carries, plus padding.
+  if (size > (MAX_PART_BYTES * 4) / 3 + 4 * MAX_PART_DIAGRAMS) return null;
+  return value;
+}
 
 const SYSTEM_PROMPT = `You are an expert coach for the ASCM CSCP (Certified Supply Chain Professional) exam and an experienced spaced-repetition flashcard author. You turn a student's study material into flashcards.
 
@@ -105,10 +145,16 @@ export async function POST(request) {
   }
 
   const notes = typeof body?.notes === "string" ? body.notes.trim() : "";
-  if (notes.length < 20) {
+  const diagrams = readDiagrams(body?.diagrams);
+  if (!diagrams) return Response.json({ error: "Those diagrams couldn't be read." }, { status: 400 });
+  if (notes.length < 20 && !diagrams.length) {
     return Response.json({ error: "Paste a bit more text to generate cards from." }, { status: 400 });
   }
-  const clipped = notes.slice(0, 24000);
+  // The Generate page splits a long lesson into parts, so nothing is ever cut off here.
+  if (notes.length > MAX_PART_CHARS) {
+    return Response.json({ error: "That's too much text for one request." }, { status: 413 });
+  }
+  const numbers = diagrams.map((d) => d.number);
   const summarize = body?.summarize === true;
 
   try {
@@ -121,14 +167,22 @@ export async function POST(request) {
         // maxDuration (Vercel Pro) comfortably covers. Drop to "low" for faster,
         // leaner generation (and required if you move to the 60s Hobby plan).
         effort: "medium",
-        format: { type: "json_schema", schema: buildSchema(summarize) },
+        format: { type: "json_schema", schema: buildSchema(summarize, numbers) },
       },
       tools: [{ type: "web_search_20260209", name: "web_search", max_uses: 2 }],
-      system: summarize ? `${SYSTEM_PROMPT}\n\n${SUMMARY_DIRECTIVE}` : SYSTEM_PROMPT,
+      system: [SYSTEM_PROMPT, numbers.length && DIAGRAM_DIRECTIVE, summarize && SUMMARY_DIRECTIVE]
+        .filter(Boolean)
+        .join("\n\n"),
       messages: [
         {
           role: "user",
-          content: `Study material to turn into CSCP flashcards:\n\n${clipped}`,
+          content: [
+            ...diagrams.flatMap((d) => [
+              { type: "text", text: `Diagram ${d.number}:` },
+              { type: "image", source: { type: "base64", media_type: d.type, data: d.data } },
+            ]),
+            { type: "text", text: `Study material to turn into CSCP flashcards:\n\n${notes || "(only the diagrams above)"}` },
+          ],
         },
       ],
     });
@@ -189,6 +243,8 @@ export async function POST(request) {
               ? c.exam_priority
               : "medium",
             priority_reason: typeof c.priority_reason === "string" ? c.priority_reason.trim() : "",
+            diagram: numbers.includes(c.diagram) ? c.diagram : 0,
+            diagram_with_question: numbers.includes(c.diagram) && c.diagram_with_question === true,
           }))
           .filter((c) => c.front && c.back)
       : [];
