@@ -34,6 +34,9 @@ Installed as a PWA on iPhone. This repository is public: no secrets in it.
 - `tests/` — Vitest, for `lib/` logic, access to the AI routes and the release checks
 - `components/AppBar.js` and `lib/menu.js` are copies of files in the Tracker
   and Health repositories. Change them all together.
+- The Tracker app is called Snag (renamed January 2027). Say "Snag" wherever
+  people read it. Its repository, addresses and names in code stay "tracker".
+  This app is still CSCP.
 
 ## Data model (all tables RLS-scoped to auth.uid() = user_id)
 - `settings` — start_date, exam_date, target_hours (one row per user)

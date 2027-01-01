@@ -26,7 +26,7 @@ const WORDS = {
     add: "Add",
     addTask: "Add task",
     addNote: "New note",
-    addIssue: "Add Tracker issue",
+    addIssue: "Add Snag issue",
     addHint: "Type what to add, then press Enter.",
     addingNow: "Adding...",
     searching: "Searching...",
@@ -149,7 +149,7 @@ function JumpList({ targets, words, notesAt: notesLive, search, reach, addIssue,
     const quoted = "\u201c" + text + "\u201d";
     const offer = (add, label, hint) => ({ id: "add:" + add, group: words.add, title: label + " " + quoted, hint, href: "", away: false, add });
     const toNotes = reach ? [offer("task", words.addTask, "Notes"), offer("note", words.addNote, "Notes")] : [];
-    const toTracker = addIssue || reach ? [offer("issue", words.addIssue, "Tracker")] : [];
+    const toTracker = addIssue || reach ? [offer("issue", words.addIssue, "Snag")] : [];
     const adds = text.length < 2 ? [] : addIssue ? [...toTracker, ...toNotes] : [...toNotes, ...toTracker];
     const pages = targets.filter((t) => !query || t.title.toLowerCase().includes(query) || (t.hint ?? "").toLowerCase().includes(query));
     const hits = [...own, ...far].map((h, i) => ({ id: "hit:" + i + ":" + h.href, group: h.group, title: h.title, hint: h.hint, href: h.href, away: Boolean(h.away) }));
