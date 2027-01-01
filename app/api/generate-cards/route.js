@@ -10,6 +10,12 @@ export const runtime = "nodejs";
 // If you're on the Hobby plan instead, lower this to 60 (the Hobby ceiling).
 export const maxDuration = 300;
 
+// What one request cost, in US dollars. Change it together with the model below:
+// $5 per million tokens in, $25 per million out, $10 per thousand searches.
+const costOf = (usage) =>
+  ((usage?.input_tokens || 0) * 5 + (usage?.output_tokens || 0) * 25) / 1e6 +
+  (usage?.server_tool_use?.web_search_requests || 0) / 100;
+
 // Module list + their official CSCP functional areas, for the prompt.
 const MODULE_LIST = MODULES.map(
   (m) => `${m.id}. ${m.title}\n   Functional areas: ${m.areas.join("; ")}`,
@@ -31,17 +37,56 @@ const CARD_ITEM = {
 };
 
 // numbers: the diagrams sent with this material. Without any, cards have no diagram fields.
-function cardItem(numbers) {
-  if (!numbers.length) return CARD_ITEM;
+function cardItem(numbers, lesson) {
+  const properties = lesson
+    ? { ...CARD_ITEM.properties, topic: { type: "string", enum: lesson.topics } }
+    : CARD_ITEM.properties;
+  if (!numbers.length) return { ...CARD_ITEM, properties };
   return {
     ...CARD_ITEM,
     properties: {
-      ...CARD_ITEM.properties,
+      ...properties,
       diagram: { type: "integer", enum: [0, ...numbers] },
       diagram_with_question: { type: "boolean" },
     },
     required: [...CARD_ITEM.required, "diagram", "diagram_with_question"],
   };
+}
+
+// A lesson from a module folder: its place in the course is known, and its note
+// comes back as one section per topic.
+function lessonSchema(lesson, numbers) {
+  return {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      sections: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          properties: { topic: { type: "string", enum: lesson.topics }, content: { type: "string" } },
+          required: ["topic", "content"],
+        },
+      },
+      cards: { type: "array", items: cardItem(numbers, lesson) },
+    },
+    required: ["sections", "cards"],
+  };
+}
+
+const MAX_TOPICS = 20;
+const MAX_LESSON_CARDS = 20;
+
+// Returns the lesson, null when there is none, or undefined when it is not usable.
+function readLessonPlace(value) {
+  if (value === undefined) return null;
+  const { moduleId, area, session, topics, cards } = value || {};
+  if (!MODULES.find((m) => m.id === moduleId)?.sessions[area]?.includes(session)) return undefined;
+  if (!Array.isArray(topics) || !topics.length || topics.length > MAX_TOPICS || new Set(topics).size !== topics.length) return undefined;
+  if (!topics.every((t) => typeof t === "string" && t.trim() && t.length <= 200)) return undefined;
+  if (!Number.isInteger(cards) || cards < 1 || cards > MAX_LESSON_CARDS) return undefined;
+  return { moduleId, area, session, topics, cards };
 }
 
 function buildSchema(summarize, numbers) {
@@ -92,19 +137,37 @@ function readDiagrams(value) {
   return value;
 }
 
-const SYSTEM_PROMPT = `You are an expert coach for the ASCM CSCP (Certified Supply Chain Professional) exam and an experienced spaced-repetition flashcard author. You turn a student's study material into flashcards.
-
-YOUR PRIORITIES, IN ORDER:
-1. Passing the CSCP exam. This is the overriding goal. Favour content that is testable on the CSCP exam over content that is merely interesting or comprehensive.
-2. Durable understanding of the topic — as the means to (1), not a competing goal.
-
-The 8 CSCP modules and their official study-guide functional areas (map the material to exactly one best-fit module, and to one functional area within that module):
+const DETECT_PLACE = `The 8 CSCP modules and their official study-guide functional areas (map the material to exactly one best-fit module, and to one functional area within that module):
 ${MODULE_LIST}
 
 DETECT MODULE + FUNCTIONAL AREA + TOPIC AUTOMATICALLY:
 - Infer the single best-fit module_id from the content.
 - Set "functional_area" to the EXACT official functional-area name (copied verbatim from the list above for the chosen module) that best matches the material. Use one functional area for the whole set.
-- Give every card a short "topic" tag (2-4 words) naming the specific subject within that functional area (e.g. "EOQ", "Safety stock", "Bullwhip effect", "Incoterms"). The topic is more granular than the functional area.
+- Give every card a short "topic" tag (2-4 words) naming the specific subject within that functional area (e.g. "EOQ", "Safety stock", "Bullwhip effect", "Incoterms"). The topic is more granular than the functional area.`;
+
+const DETECT_AMOUNT = "Aim for roughly 6-20 cards depending on how much testable substance the material contains.";
+
+const lessonPlace = (l) => `THIS MATERIAL IS PART OF ONE LESSON, ALREADY PLACED IN THE COURSE:
+Module ${l.moduleId}, functional area "${l.area}", lesson "${l.session}".
+It covers these course topics, in this order:
+${l.topics.map((t) => `- ${t}`).join("\n")}
+Text before the first topic heading belongs to the first topic. Give every card the one topic it tests, and cover every topic that holds something testable.
+
+WRITE THE STUDY NOTE (field "sections"): one section for every topic above, in the same order.
+- Capture what the exam needs: key definitions, every formula with its variables, distinctions, decision rules and the steps of each process. Some formulas appear only as pictures: write them out in plain text.
+- Use short plain-text lines and "- " bullets. No Markdown: the notes view shows plain text. Do not repeat the topic name as a heading.
+- Tighten and clarify in your own words. Do not copy the source text.`;
+
+const lessonAmount = (l) =>
+  `Write ${l.cards} card${l.cards === 1 ? "" : "s"}, give or take one: the most testable points in this material. The student has asked for a small deck, so leave out the rest.`;
+
+const systemPrompt = (placement, amount) => `You are an expert coach for the ASCM CSCP (Certified Supply Chain Professional) exam and an experienced spaced-repetition flashcard author. You turn a student's study material into flashcards.
+
+YOUR PRIORITIES, IN ORDER:
+1. Passing the CSCP exam. This is the overriding goal. Favour content that is testable on the CSCP exam over content that is merely interesting or comprehensive.
+2. Durable understanding of the topic — as the means to (1), not a competing goal.
+
+${placement}
 
 WRITE CARDS FOR RETENTION, NOT RECOGNITION — do not just copy sentences from the source:
 - One idea per card (minimum-information principle). Split compound facts into separate cards.
@@ -122,7 +185,7 @@ EXAM-PRIORITY FLAG (set "exam_priority" to "high" | "medium" | "low" for each ca
 - NEVER search for, request, or reproduce actual or leaked exam questions ("braindumps"). Base priority on published exam-content weightings and study emphasis only.
 - "high" = very likely to be tested / core testable concept; "medium" = supporting concept worth knowing; "low" = background or edge detail.
 
-Aim for roughly 6-20 cards depending on how much testable substance the material contains.
+${amount}
 Return your result using the required JSON format only.`;
 
 export async function POST(request) {
@@ -155,7 +218,9 @@ export async function POST(request) {
     return Response.json({ error: "That's too much text for one request." }, { status: 413 });
   }
   const numbers = diagrams.map((d) => d.number);
-  const summarize = body?.summarize === true;
+  const lesson = readLessonPlace(body?.lesson);
+  if (lesson === undefined) return Response.json({ error: "That lesson isn't in the course outline." }, { status: 400 });
+  const summarize = !lesson && body?.summarize === true;
 
   try {
     const anthropic = new Anthropic({ apiKey });
@@ -167,10 +232,14 @@ export async function POST(request) {
         // maxDuration (Vercel Pro) comfortably covers. Drop to "low" for faster,
         // leaner generation (and required if you move to the 60s Hobby plan).
         effort: "medium",
-        format: { type: "json_schema", schema: buildSchema(summarize, numbers) },
+        format: { type: "json_schema", schema: lesson ? lessonSchema(lesson, numbers) : buildSchema(summarize, numbers) },
       },
       tools: [{ type: "web_search_20260209", name: "web_search", max_uses: 2 }],
-      system: [SYSTEM_PROMPT, numbers.length && DIAGRAM_DIRECTIVE, summarize && SUMMARY_DIRECTIVE]
+      system: [
+        systemPrompt(lesson ? lessonPlace(lesson) : DETECT_PLACE, lesson ? lessonAmount(lesson) : DETECT_AMOUNT),
+        numbers.length && DIAGRAM_DIRECTIVE,
+        summarize && SUMMARY_DIRECTIVE,
+      ]
         .filter(Boolean)
         .join("\n\n"),
       messages: [
@@ -251,6 +320,18 @@ export async function POST(request) {
 
     if (cards.length === 0) {
       return Response.json({ error: "No usable cards came back. Try different notes." }, { status: 502 });
+    }
+
+    if (lesson) {
+      const sections = (Array.isArray(parsed.sections) ? parsed.sections : [])
+        .filter((x) => lesson.topics.includes(x?.topic) && typeof x.content === "string" && x.content.trim())
+        .map((x) => ({ topic: x.topic, content: x.content.trim() }));
+      if (!sections.length) return Response.json({ error: "No note came back. Try again." }, { status: 502 });
+      return Response.json({
+        sections,
+        cards: cards.map((c) => ({ ...c, topic: lesson.topics.includes(c.topic) ? c.topic : lesson.topics[0] })),
+        cost: costOf(response.usage),
+      });
     }
 
     const summary =

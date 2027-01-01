@@ -5,9 +5,8 @@ import { MODULES, dayStr } from "../lib/constants";
 import { cardImageFolder, deleteImages, newImagePath, uploadImage } from "../lib/storage";
 import { readLesson } from "../lib/lessonFile";
 import { splitLesson } from "../lib/lessonParts";
+import CardDraft from "./CardDraft";
 import { pictureFromBlob, toBase64 } from "../lib/pictures";
-
-const PRIORITY_LABEL = { high: "High-yield", medium: "Medium", low: "Low" };
 
 export default function CardGenerator({ session }) {
   const userId = session.user.id;
@@ -188,9 +187,6 @@ export default function CardGenerator({ session }) {
 
   function updateCard(idx, field, value) {
     setCandidates((cs) => cs.map((c, i) => (i === idx ? { ...c, [field]: value } : c)));
-  }
-  function toggleKeep(idx) {
-    setCandidates((cs) => cs.map((c, i) => (i === idx ? { ...c, keep: !c.keep } : c)));
   }
   function removeCard(idx) {
     setCandidates((cs) => cs.filter((_, i) => i !== idx));
@@ -488,86 +484,13 @@ export default function CardGenerator({ session }) {
             ) : (
               <div className="gen-list">
                 {candidates.map((c, i) => (
-                  <div className={`gen-card ${c.keep ? "" : "gen-card-off"}`} key={i}>
-                    <div className="gen-card-head">
-                      <label className="gen-keep">
-                        <input type="checkbox" checked={c.keep} onChange={() => toggleKeep(i)} />
-                        Keep
-                      </label>
-                      <div className="gen-head-right">
-                        <span
-                          className={`gen-prio gen-prio-${c.exam_priority}`}
-                          title={c.priority_reason || ""}
-                        >
-                          {PRIORITY_LABEL[c.exam_priority] || c.exam_priority}
-                        </span>
-                        <button className="danger small" onClick={() => removeCard(i)}>Remove</button>
-                      </div>
-                    </div>
-
-                    <div className="gen-meta-row">
-                      <input
-                        className="gen-topic"
-                        value={c.topic}
-                        placeholder="Topic"
-                        onChange={(e) => updateCard(i, "topic", e.target.value)}
-                      />
-                      <select
-                        className="gen-prio-select"
-                        value={c.exam_priority}
-                        onChange={(e) => updateCard(i, "exam_priority", e.target.value)}
-                      >
-                        <option value="high">High-yield</option>
-                        <option value="medium">Medium</option>
-                        <option value="low">Low</option>
-                      </select>
-                    </div>
-
-                    <label className="gen-field-label">Front</label>
-                    <textarea
-                      className="gen-field"
-                      value={c.front}
-                      onChange={(e) => updateCard(i, "front", e.target.value)}
-                      placeholder="Question / prompt"
-                    />
-                    <label className="gen-field-label">Back</label>
-                    <textarea
-                      className="gen-field"
-                      value={c.back}
-                      onChange={(e) => updateCard(i, "back", e.target.value)}
-                      placeholder="Answer"
-                    />
-                    {kept.length > 0 && (
-                      <>
-                        <label className="gen-field-label">Diagram</label>
-                        <div className="gen-diagram">
-                          <select
-                            value={kept.some((p) => p.n === c.diagram) ? c.diagram : 0}
-                            onChange={(e) => updateCard(i, "diagram", Number(e.target.value))}
-                          >
-                            <option value={0}>None</option>
-                            {kept.map((p) => <option key={p.n} value={p.n}>{p.n}. {p.caption || "Picture"}</option>)}
-                          </select>
-                          {kept.filter((p) => p.n === c.diagram).map((p) => (
-                            <div key={p.n} style={{ width: "100%" }}>
-                              <img src={p.url} alt="" />
-                              <label className="gen-summarize" style={{ marginTop: 6 }}>
-                                <input
-                                  type="checkbox"
-                                  checked={!!c.diagram_with_question}
-                                  onChange={(e) => updateCard(i, "diagram_with_question", e.target.checked)}
-                                />
-                                Show it with the question, not only with the answer
-                              </label>
-                            </div>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                    {c.priority_reason && (
-                      <div className="gen-reason">Why this priority: {c.priority_reason}</div>
-                    )}
-                  </div>
+                  <CardDraft
+                    key={i}
+                    card={c}
+                    pictures={kept}
+                    onChange={(field, value) => updateCard(i, field, value)}
+                    onRemove={() => removeCard(i)}
+                  />
                 ))}
               </div>
             )}

@@ -30,6 +30,10 @@ Installed as a PWA on iPhone. This repository is public: no secrets in it.
     page in the browser; nothing in it may run or load), pictures (shrink and
     redraw), lessonParts (split into requests that fit the AI route and Vercel's
     4.5 MB body limit)
+  - Generate a whole module: courseLesson (places a lesson in the course from its
+    own page, plans cards, spreads out new ones), lessonDrafts (unsaved lessons,
+    kept in the browser)
+  - backup: one file with every row and picture; restoring adds back only what is gone
 - `scripts/release-db.mjs` — runs new `supabase/` files as part of a production deploy
 - `tests/` — Vitest, for `lib/` logic, access to the AI routes and the release checks
 - `components/AppBar.js` and `lib/menu.js` are copies of files in the Tracker
@@ -48,13 +52,14 @@ Installed as a PWA on iPhone. This repository is public: no secrets in it.
 - `modules_progress` — status per module 1–8: todo | progress | done
 - `sessions` — granular study log: module_id, minutes, logged_at
 - `cards` — flashcards: front, back, image_path, step (0–6), due_date, topic,
-  functional_area, exam_priority (high | medium | low), context (saved answers).
+  functional_area, session (the lesson; null on cards made before January 2027), exam_priority (high | medium | low), context (saved answers).
   due_date is a calendar date where the user is: a new day starts at midnight on
   their device, wherever they travel. Get dates from `dayStr`, never from UTC.
   SRS intervals: STEP_DAYS = [1,3,7,14,30,60,120]; Again→0, Good→+1, Easy→+2
   image_path is `{user_id}/cards/…` when the picture shows with the question and
   `{user_id}/answers/…` when it shows only with the answer (`showImage` in `lib/storage.js`).
-  Every card and note has its own copy of a picture: deleting one deletes its file.
+  Every card and note has its own copy of a picture: deleting one deletes its file,
+  except when a module's earlier content is replaced: a backup may need it back.
 - `notes` — title, content, module_id (null = General), image_paths[],
   functional_area, session, deleted_at (soft delete: set = in Trash)
 - `quiz_scores` — score 0–100 per module + functional area
@@ -73,6 +78,16 @@ the database password.
 - Anything that can lose or rewrite data stops the release until the file has an
   `-- approved: <what, and why it is safe>` line. Ask the owner before adding
   one, and have a backup first. Never add it unasked.
+
+## Course content (the owner's decisions, January 2027)
+- The course outline is `MODULES` in `lib/constants.js`. It matches the ASCM site.
+  Content goes under its real module, functional area and lesson, never a guess,
+  and a card's topic is one of the topic headings on the lesson's own page.
+- Each lesson has one note, with a section per topic, and about 10 to 15 cards.
+  New cards arrive at most 15 a day.
+- Earlier content is replaced one module at a time, after a backup and the
+  owner's yes. Cards and notes the owner wrote are kept.
+- Saved lesson pages are course material: never put them in this repository.
 
 ## Conventions
 - Dark maritime theme: CSS vars in `app/globals.css` (--bg, --panel, --amber,
