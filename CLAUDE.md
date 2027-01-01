@@ -38,8 +38,10 @@ Installed as a PWA on iPhone. This repository is public: no secrets in it.
   (notes), Tick (tasks), Build (projects), Job Hunt (opportunities), Coin (money),
   Sketch (boards), Dates (calendar), Huddle (meetings), Crew (people), Recap
   (review), Snag (tracker), Pulse (health), Tucker (tucker). Menu keys,
-  addresses and repositories keep the old names. The Notes app itself is still
-  called Notes, this app is still CSCP, and its own study notes are still Notes.
+  addresses and repositories keep the old names. On screen, the whole site at
+  www.clashapp.online and signing in to it are "ClashApp", and Jot is the notes app
+  inside it; this guide and the code still say Notes for that site. This app is
+  still CSCP, and its own study notes are still Notes.
 
 ## Data model (all tables RLS-scoped to auth.uid() = user_id)
 - `settings` — start_date, exam_date, target_hours (one row per user)

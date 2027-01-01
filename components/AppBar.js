@@ -31,7 +31,7 @@ const WORDS = {
     addingNow: "Adding...",
     searching: "Searching...",
     openIt: "Open",
-    signIn: "Sign in to Notes in this browser to search it and add to it from here.",
+    signIn: "Sign in to ClashApp in this browser to search it and add to it from here.",
     failed: "That could not be added just now. Try again in a moment.",
 };
 function MoreMenu({ items, href, current, settings, words }) {
@@ -148,7 +148,7 @@ function JumpList({ targets, words, notesAt: notesLive, search, reach, addIssue,
     }, [text, adding, finds, search, reach, notesAt]);
     const quoted = "\u201c" + text + "\u201d";
     const offer = (add, label, hint) => ({ id: "add:" + add, group: words.add, title: label + " " + quoted, hint, href: "", away: false, add });
-    const toNotes = reach ? [offer("task", words.addTask, "Notes"), offer("note", words.addNote, "Notes")] : [];
+    const toNotes = reach ? [offer("task", words.addTask, "Tick"), offer("note", words.addNote, "Jot")] : [];
     const toTracker = addIssue || reach ? [offer("issue", words.addIssue, "Snag")] : [];
     const adds = text.length < 2 ? [] : addIssue ? [...toTracker, ...toNotes] : [...toNotes, ...toTracker];
     const pages = targets.filter((t) => !query || t.title.toLowerCase().includes(query) || (t.hint ?? "").toLowerCase().includes(query));
@@ -253,7 +253,7 @@ function JumpList({ targets, words, notesAt: notesLive, search, reach, addIssue,
           {!adding && found.length === 0 && text && !busy ? <div className="cp-empty">{words.nothing}</div> : null}
           {adding && adds.length === 0 && !said ? <div className="cp-empty">{words.addHint}</div> : null}
           {signedOut && reach && !adding && text.length >= 2 ? (<div className="cp-empty">
-              {words.signIn} <a href={notesAt}>Notes &#8599;</a>
+              {words.signIn} <a href={notesAt}>ClashApp &#8599;</a>
             </div>) : null}
           {adds.map((item, i) => row(item, found.length + i))}
         </div>
