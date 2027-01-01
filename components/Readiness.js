@@ -111,7 +111,8 @@ export default function Readiness({ session }) {
   function topicGroups(cardsIn) {
     const map = {};
     cardsIn.forEach((c) => {
-      const t = (c.topic && c.topic.trim()) || UNTAGGED;
+      const topic = (c.topic && c.topic.trim()) || UNTAGGED;
+      const t = c.session && c.session !== topic ? `${c.session} · ${topic}` : topic;
       (map[t] = map[t] || []).push(c);
     });
     return Object.entries(map).map(([topic, cs]) => ({ topic, cards: cs })).sort((a, b) => b.cards.length - a.cards.length);

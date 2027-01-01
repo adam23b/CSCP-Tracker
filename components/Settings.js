@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { supabase } from "../lib/supabaseClient";
 import { ADMIN_EMAIL } from "../lib/constants";
+import BackupPanel from "./BackupPanel";
 
 export default function Settings({ session }) {
   const email = session.user.email || "";
@@ -85,10 +86,14 @@ export default function Settings({ session }) {
       </div>
 
       <div style={{ marginTop: 24, borderTop: "1px solid var(--line)", paddingTop: 16 }}>
+        <BackupPanel userId={session.user.id} />
+      </div>
+
+      <div style={{ marginTop: 24, borderTop: "1px solid var(--line)", paddingTop: 16 }}>
         <div className="eyebrow" style={{ color: "var(--danger)" }}>Danger zone</div>
         <p className="gen-hint" style={{ margin: "6px 0 10px" }}>
           Permanently delete all of your flashcards and start fresh. Your notes are not affected.
-          This cannot be undone.
+          Download a backup first: without one, this cannot be undone.
         </p>
         {!confirmDelete ? (
           <button className="danger" onClick={() => setConfirmDelete(true)}>
