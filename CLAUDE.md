@@ -31,8 +31,8 @@ Installed as a PWA on iPhone. This repository is public: no secrets in it.
     redraw), lessonParts (split into requests that fit the AI route and Vercel's
     4.5 MB body limit)
   - Generate a whole module: courseLesson (places a lesson in the course from its
-    own page, plans cards, spreads out new ones), lessonDrafts (unsaved lessons,
-    kept in the browser)
+    own page, plans cards, spreads out new ones), droppedFiles (every file in a dropped
+    folder), lessonDrafts (unsaved lessons, kept in the browser)
   - backup: one file with every row and picture; restoring adds back only what is gone
 - `scripts/release-db.mjs` — runs new `supabase/` files as part of a production deploy
 - `tests/` — Vitest, for `lib/` logic, access to the AI routes and the release checks
