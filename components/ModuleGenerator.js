@@ -7,6 +7,7 @@ import { cardImageFolder, deleteImages, newImagePath, uploadImage } from "../lib
 import { draftKey, dropDraft, keepDraft, loadDrafts } from "../lib/lessonDrafts";
 import { fetchAll } from "../lib/backup";
 import { readLesson } from "../lib/lessonFile";
+import { droppedFiles } from "../lib/droppedFiles";
 import { toBase64 } from "../lib/pictures";
 import CardDraft from "./CardDraft";
 import ReplaceOld from "./ReplaceOld";
@@ -14,6 +15,7 @@ import ReplaceOld from "./ReplaceOld";
 const many = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const sessionsOf = (m) => m.areas.flatMap((a) => m.sessions[a]);
 const hasDraft = (l) => !!l.cards;
+const NOTHING_CAME = "No files arrived from the browser. Choose the folder again, and if the browser asks whether to upload the files, press Upload. You can also drag the folder here.";
 const usable = (c) => c.keep && c.front.trim() && c.back.trim();
 
 // Works through one saved module folder, lesson by lesson. Each lesson's place
@@ -31,7 +33,10 @@ export default function ModuleGenerator({ session }) {
   const [problems, setProblems] = useState([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [dragOver, setDragOver] = useState(false);
   const stop = useRef(false);
+  const folderInput = useRef(null);
+  const filesInput = useRef(null);
   const latest = useRef({});
   latest.current = lessons;
 
@@ -91,6 +96,32 @@ export default function ModuleGenerator({ session }) {
     return dropDraft(key).catch(() => {});
   }
 
+  // The browser says nothing else when its own upload question is turned down.
+  useEffect(() => {
+    const inputs = [folderInput.current, filesInput.current];
+    const cancelled = () => setError(NOTHING_CAME);
+    inputs.forEach((i) => i.addEventListener("cancel", cancelled));
+    return () => inputs.forEach((i) => i.removeEventListener("cancel", cancelled));
+  }, []);
+
+  // Whatever happens to the files, the page says so.
+  async function take(getFiles) {
+    setError("");
+    try {
+      const files = await getFiles();
+      if (files.length) await chooseFolder(files);
+      else setError(NOTHING_CAME);
+    } catch {
+      setError("Those files couldn't be opened. If they are in OneDrive, right-click the folder, choose “Always keep on this device”, then try again.");
+    }
+  }
+
+  function takePicked(e) {
+    const files = Array.from(e.target.files);
+    e.target.value = "";
+    take(() => files);
+  }
+
   async function chooseFolder(fileList) {
     const files = Array.from(fileList).filter((f) => /\.mht(ml)?$/i.test(f.name));
     setError("");
@@ -106,7 +137,11 @@ export default function ModuleGenerator({ session }) {
       for (const [i, file] of files.entries()) {
         setReading(`Reading lesson ${i + 1} of ${files.length}…`);
         const page = await readLesson(file).catch(() => null);
-        const place = page && placeLesson(page.text);
+        if (!page) {
+          issues.push(`"${file.name}" couldn't be opened, so it was left out. If it is in OneDrive, right-click it, choose “Always keep on this device”, then try again.`);
+          continue;
+        }
+        const place = placeLesson(page.text);
         if (!place) {
           issues.push(`"${file.name}" isn't a lesson in the course outline, so it was left out.`);
           continue;
@@ -129,7 +164,7 @@ export default function ModuleGenerator({ session }) {
     const ids = [...new Set(Object.values(found).map((l) => l.moduleId))];
     if (ids.length !== 1) {
       setProblems(issues);
-      setError(ids.length ? "That folder holds lessons from more than one module. Choose the folder of a single module." : "None of those files is a lesson in the course outline.");
+      setError(ids.length ? "That folder holds lessons from more than one module. Choose the folder of a single module." : "None of those files could be used as a lesson.");
       return;
     }
     const saved = await loadSaved(ids[0]);
@@ -298,14 +333,23 @@ export default function ModuleGenerator({ session }) {
           On your computer, choose the folder of one module. Every saved lesson in it gets one note, with a section for each
           topic, and about 10 to 15 cards. You check each lesson before it is saved.
         </div>
-        <input
-          type="file"
-          webkitdirectory=""
-          multiple
-          aria-label="Choose a module folder"
-          disabled={busy}
-          onChange={(e) => { const files = Array.from(e.target.files); e.target.value = ""; if (files.length) chooseFolder(files); }}
-        />
+        <div
+          className={`gen-drop ${dragOver ? "gen-drop-over" : ""}`}
+          onDragOver={() => setDragOver(true)}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => { setDragOver(false); if (!busy) take(() => droppedFiles(e.dataTransfer)); }}
+        >
+          <div className="gen-hint">
+            Drag the module&apos;s folder here, or choose it. On Windows the folder can look empty while you choose it: press
+            Upload anyway, and again if the browser asks.
+          </div>
+          <div className="row">
+            <button className="small" disabled={busy} onClick={() => folderInput.current.click()}>Choose folder</button>
+            <button className="ghost small" disabled={busy} onClick={() => filesInput.current.click()}>Choose files instead</button>
+          </div>
+          <input ref={folderInput} type="file" webkitdirectory="" multiple hidden aria-label="Choose a module folder" onChange={takePicked} />
+          <input ref={filesInput} type="file" accept=".mhtml,.mht" multiple hidden aria-label="Choose lesson files" onChange={takePicked} />
+        </div>
         {reading && <div className="gen-hint" role="status">{reading}</div>}
         {problems.map((p) => <div className="gen-warning" key={p}>{p}</div>)}
         {error && <div className="gen-error" role="alert">{error}</div>}
