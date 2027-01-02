@@ -25,6 +25,7 @@ Installed as a PWA on iPhone. This repository is public: no secrets in it.
   a shared secret)
 - `lib/` — constants (modules, phases, SRS steps, ADMIN_EMAIL), todayEngine,
   readiness, aiAccess (sign-in and daily limit for the AI routes), storage (media bucket),
+  noteOutline (notes in course order, numbered),
   reviewSaves (every card review is saved through it, so a failure is shown), menu, supabaseClient, useSession
   - Generate from a whole lesson: savedPage and lessonFile (read a saved `.mhtml`
     page in the browser; nothing in it may run or load), pictures (shrink and

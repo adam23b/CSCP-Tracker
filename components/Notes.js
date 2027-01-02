@@ -1,24 +1,12 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
-import { MODULES, sessionsFor, courseSortKey, isReferenceNote } from "../lib/constants";
+import { MODULES, sessionsFor, isReferenceNote } from "../lib/constants";
+import { noteOutline, orderNumber } from "../lib/noteOutline";
 import { uploadImage, publicUrl, deleteImage, newImagePath } from "../lib/storage";
 import DrawingPad from "./DrawingPad";
 import NoteOrganizer from "./NoteOrganizer";
 import NoteTrash from "./NoteTrash";
-
-// Order notes to match the course: module → functional area → session, then oldest-first.
-// "Required Reading" is a module-level reference — pin it to the top of its module.
-function noteKey(n) {
-  if (isReferenceNote(n)) return [MODULES.findIndex((m) => m.id === n.module_id), -1, -1];
-  return courseSortKey(n.module_id, n.functional_area, n.session);
-}
-function cmpNotes(a, b) {
-  const ka = noteKey(a);
-  const kb = noteKey(b);
-  for (let i = 0; i < 3; i++) if (ka[i] !== kb[i]) return ka[i] - kb[i];
-  return (a.created_at || "") < (b.created_at || "") ? -1 : 1;
-}
 
 export default function Notes({ session }) {
   const userId = session.user.id;
@@ -38,7 +26,8 @@ export default function Notes({ session }) {
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [lightbox, setLightbox] = useState(null);
-  const [openGroups, setOpenGroups] = useState({ 0: true });
+  const [openGroups, setOpenGroups] = useState({}); // modules the student opened
+  const [closedAreas, setClosedAreas] = useState({}); // sections the student closed
   const [viewingNoteId, setViewingNoteId] = useState(null);
 
   useEffect(() => {
@@ -199,18 +188,7 @@ export default function Notes({ session }) {
 
   const moduleTitle = (id) => (id ? MODULES.find((m) => m.id === id)?.title.split(",")[0] : "General");
 
-  const groups = useMemo(() => {
-    const map = {};
-    map[0] = { title: "General", notes: [] };
-    MODULES.forEach((m) => (map[m.id] = { title: m.title.split(",")[0], notes: [] }));
-    notes.forEach((n) => {
-      const key = n.module_id || 0;
-      if (!map[key]) map[key] = { title: moduleTitle(n.module_id), notes: [] };
-      map[key].notes.push(n);
-    });
-    Object.values(map).forEach((g) => g.notes.sort(cmpNotes));
-    return map;
-  }, [notes]);
+  const outline = useMemo(() => noteOutline(notes), [notes]);
 
   const untaggedCount = useMemo(
     () => notes.filter((n) => n.module_id && !n.functional_area && !isReferenceNote(n)).length,
@@ -220,6 +198,34 @@ export default function Notes({ session }) {
   function toggleGroup(key) {
     setOpenGroups((g) => ({ ...g, [key]: !g[key] }));
   }
+
+  const noteRow = (n, number = "") => (
+    <div className="note-row" key={n.id}>
+      {number && <span className="note-row-number">{number}</span>}
+      <div className="note-row-main">
+        <button className="note-row-title" onClick={() => setViewingNoteId(n.id)}>
+          {n.title}
+          {n.image_paths && n.image_paths.length > 0 && <span className="note-row-icon"> 🖼</span>}
+        </button>
+        {isReferenceNote(n) ? (
+          <div className="note-row-tag note-row-ref">Reference</div>
+        ) : n.session && n.session !== n.title ? (
+          <div className="note-row-tag">{n.session}</div>
+        ) : null}
+      </div>
+      <button className="danger small" onClick={() => deleteNote(n)}>Delete</button>
+    </div>
+  );
+
+  const group = (key, title, count, body) => (
+    <div className="note-group" key={key}>
+      <button className="note-group-header" aria-expanded={!!openGroups[key]} onClick={() => toggleGroup(key)}>
+        <span>{openGroups[key] ? "▾" : "▸"} {title}</span>
+        <span className="count">{count}</span>
+      </button>
+      {openGroups[key] && <div className="note-group-body">{count ? body() : <div className="empty">No notes yet.</div>}</div>}
+    </div>
+  );
 
   const viewingNote = viewingNoteId ? notes.find((n) => n.id === viewingNoteId) : null;
 
@@ -231,20 +237,20 @@ export default function Notes({ session }) {
           <input type="text" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
           <select value={moduleId} onChange={(e) => { setModuleId(e.target.value); setArea(""); setSessionName(""); }}>
             <option value="0">General (no module)</option>
-            {MODULES.map((m) => <option key={m.id} value={m.id}>M{m.id} — {m.title.split(",")[0]}</option>)}
+            {MODULES.map((m, i) => <option key={m.id} value={m.id}>{orderNumber(i)} {m.title}</option>)}
           </select>
           {moduleId !== "0" && (
             <>
               <select value={area} onChange={(e) => { setArea(e.target.value); setSessionName(""); }}>
                 <option value="">Functional area (optional)</option>
-                {(MODULES.find((m) => m.id === parseInt(moduleId))?.areas || []).map((a) => (
-                  <option key={a} value={a}>{a}</option>
+                {(MODULES.find((m) => m.id === parseInt(moduleId))?.areas || []).map((a, i) => (
+                  <option key={a} value={a}>{orderNumber(i)} {a}</option>
                 ))}
               </select>
               {area && (
                 <select value={sessionName} onChange={(e) => setSessionName(e.target.value)}>
                   <option value="">Session (optional)</option>
-                  {sessionsFor(parseInt(moduleId), area).map((s) => <option key={s} value={s}>{s}</option>)}
+                  {sessionsFor(parseInt(moduleId), area).map((s, i) => <option key={s} value={s}>{orderNumber(i)} {s}</option>)}
                 </select>
               )}
             </>
@@ -294,38 +300,34 @@ export default function Notes({ session }) {
           <div className="empty">Loading…</div>
         ) : (
           <div className="notes-groups">
-            {Object.entries(groups).map(([key, group]) => (
-              <div className="note-group" key={key}>
-                <button className="note-group-header" onClick={() => toggleGroup(key)}>
-                  <span>{openGroups[key] ? "▾" : "▸"} {group.title}</span>
-                  <span className="count">{group.notes.length}</span>
-                </button>
-                {openGroups[key] && (
-                  <div className="note-group-body">
-                    {group.notes.length === 0 ? (
-                      <div className="empty">No notes yet.</div>
-                    ) : (
-                      group.notes.map((n) => (
-                        <div className="note-row" key={n.id}>
-                          <div className="note-row-main">
-                            <button className="note-row-title" onClick={() => setViewingNoteId(n.id)}>
-                              {n.title}
-                              {n.image_paths && n.image_paths.length > 0 && <span className="note-row-icon"> 🖼</span>}
-                            </button>
-                            {isReferenceNote(n) ? (
-                              <div className="note-row-tag note-row-ref">Reference</div>
-                            ) : (n.functional_area || n.session) ? (
-                              <div className="note-row-tag">{[n.functional_area, n.session].filter(Boolean).join(" · ")}</div>
-                            ) : null}
-                          </div>
-                          <button className="danger small" onClick={() => deleteNote(n)}>Delete</button>
-                        </div>
-                      ))
-                    )}
+            {outline.modules.map((m) => group(m.id, `${m.number} ${m.title}`, m.count, () => (
+              <>
+                {m.reference.map((n) => noteRow(n))}
+                {m.areas.map((a) => {
+                  const key = `${m.id}|${a.name}`;
+                  return (
+                    <div key={key}>
+                      <button
+                        className="note-area-header"
+                        aria-expanded={!closedAreas[key]}
+                        onClick={() => setClosedAreas((c) => ({ ...c, [key]: !c[key] }))}
+                      >
+                        <span>{closedAreas[key] ? "▸" : "▾"} {a.number} {a.name}</span>
+                        <span className="count">{a.rows.length}</span>
+                      </button>
+                      {!closedAreas[key] && <div className="note-area-body">{a.rows.map((r) => noteRow(r.note, r.number))}</div>}
+                    </div>
+                  );
+                })}
+                {m.loose.length > 0 && (
+                  <div>
+                    <div className="note-area-loose">Not in a section yet</div>
+                    <div className="note-area-body">{m.loose.map((n) => noteRow(n))}</div>
                   </div>
                 )}
-              </div>
-            ))}
+              </>
+            )))}
+            {group(0, "General", outline.general.length, () => outline.general.map((n) => noteRow(n)))}
           </div>
         )}
       </div>
