@@ -155,7 +155,7 @@ export default function ModuleGenerator({ session }) {
         const parts = planLesson(place, pictures.map((p) => ({ n: p.n, size: p.blob.size })));
         found[key] = {
           key, moduleId: place.moduleId, area: place.area, session: place.session, topics: place.topics,
-          parts, pictures, missing: page.missing, results: [], sections: null, cards: null, cost: 0, error: "",
+          parts, pictures, missing: page.missing, blank: page.blank, results: [], sections: null, cards: null, cost: 0, error: "",
         };
       }
     } finally {
@@ -173,7 +173,7 @@ export default function ModuleGenerator({ session }) {
     for (const [key, lesson] of Object.entries(found)) if (!merged[key]?.results.some(Boolean)) merged[key] = lesson;
     latest.current = merged;
     setLessons(merged);
-    setPicked(Object.fromEntries(Object.values(found).map((l) => [l.key, !l.missing && !saved.has(l.session)])));
+    setPicked(Object.fromEntries(Object.values(found).map((l) => [l.key, !l.missing && !l.blank.length && !saved.has(l.session)])));
     setModuleId(ids[0]);
     setProblems(issues);
   }
@@ -426,6 +426,11 @@ function LessonRow({ name, lesson, saved, picked, open, busy, saving, onPick, on
       {lesson?.missing > 0 && !draft && (
         <div className="gen-warning">
           {many(lesson.missing, "picture")} didn&apos;t load before this page was saved. Save it again, scrolling slowly to the bottom first, then choose the folder again.
+        </div>
+      )}
+      {lesson?.blank?.length > 0 && !draft && (
+        <div className="gen-warning">
+          {many(lesson.blank.length, "interactive graphic")} saved blank{lesson.blank.some(Boolean) && ` (${lesson.blank.filter(Boolean).join("; ")})`}. Save the page again once you can see the graphic, then choose the folder again. Or tick the lesson to go without it.
         </div>
       )}
       {saved && lesson && picked && !draft && <div className="gen-warning">This lesson is already in the app. Saving it again adds a second copy.</div>}
