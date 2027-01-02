@@ -79,6 +79,12 @@ export default function CardGenerator({ session }) {
             }
             added = lesson.pictures;
             if (lesson.text) setNotes((t) => (t.trim() ? `${t.trim()}\n\n${lesson.text}` : lesson.text));
+            if (lesson.blank.length) {
+              const names = lesson.blank.filter(Boolean).join("; ");
+              problems.push(
+                `${lesson.blank.length === 1 ? "1 interactive graphic" : `${lesson.blank.length} interactive graphics`} saved blank in "${file.name}"${names && ` (${names})`}. Save the page again once you can see the graphic, or paste a screenshot of it.`,
+              );
+            }
             if (lesson.missing) {
               problems.push(
                 `${lesson.missing === 1 ? "1 picture isn't" : `${lesson.missing} pictures aren't`} in "${file.name}". Scroll to the bottom of the lesson before saving it, or paste a screenshot of what's missing.`,
